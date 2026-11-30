@@ -51,7 +51,9 @@ def render(instance_name: str):
     current_platform_state = 'unknown'
     last_agents_signature = None
     last_libraries_signature = None
-    agent_refresh_in_progress = False
+    agent_refresh_lock = asyncio.Lock()
+    agent_operation = False
+    agent_action_buttons = []
     library_refresh_in_progress = False
 
     def remote_password_needed() -> bool:
@@ -75,7 +77,7 @@ def render(instance_name: str):
         if shutdown_button is not None:
             shutdown_button.set_enabled(state == 'running')
         if install_agent_button is not None:
-            install_agent_button.set_enabled(state == 'running')
+            install_agent_button.set_enabled(not agent_operation and state == 'running' and not remote_password_needed())
         if install_library_button is not None:
             install_library_button.set_enabled(state == 'running')
         if previous_state != state and agents_container is not None:
@@ -97,17 +99,22 @@ def render(instance_name: str):
             ui.label(title).classes('text-red-500 font-bold text-lg mb-2')
             ui.code(details).classes('w-full text-negative border border-negative whitespace-pre-wrap')
 
-    async def refresh_agents():
-        nonlocal agent_refresh_in_progress, last_agents_signature
-        if agents_container is None:
+    async def refresh_agents(force=False):
+        if not force and (agent_operation or agent_refresh_lock.locked()):
             return
-        if agent_refresh_in_progress:
+        async with agent_refresh_lock:
+            await load_agents()
+
+    async def load_agents():
+        nonlocal last_agents_signature
+        if agents_container is None:
             return
         if remote_password_needed():
             signature = ('ssh-password-needed',)
             if signature == last_agents_signature:
                 return
             last_agents_signature = signature
+            agent_action_buttons.clear()
             render_ssh_needed(agents_container, 'Configure an SSH key path to view agents.')
             return
         if current_platform_state != 'running':
@@ -115,6 +122,7 @@ def render(instance_name: str):
             if signature == last_agents_signature:
                 return
             last_agents_signature = signature
+            agent_action_buttons.clear()
             agents_container.clear()
             with agents_container:
                 with ui.column().classes('w-full items-center justify-center gap-2 py-8 text-grey-6'):
@@ -122,21 +130,19 @@ def render(instance_name: str):
                     ui.label('Start VOLTTRON to view installed agents.')
             return
         try:
-            agent_refresh_in_progress = True
             agents = await agent_management.list_agents(instance)
         except Exception as e:
             signature = ('error', str(e))
             if signature == last_agents_signature:
                 return
             last_agents_signature = signature
+            agent_action_buttons.clear()
             agents_container.clear()
             with agents_container:
                 with ui.column().classes('w-full items-center justify-center gap-2 py-8 text-negative'):
                     ui.icon('error_outline', size='md', color='red')
                     ui.label(f'Could not load agents: {e}')
             return
-        finally:
-            agent_refresh_in_progress = False
 
         signature = tuple(
             (agent.get('identity'), agent.get('uuid'), agent.get('state'), agent.get('status'), agent.get('health'))
@@ -146,6 +152,7 @@ def render(instance_name: str):
             return
         last_agents_signature = signature
         agents_container.clear()
+        agent_action_buttons.clear()
 
         with agents_container:
             if not agents:
@@ -156,28 +163,27 @@ def render(instance_name: str):
 
             with ui.list().classes('w-full').props('separator'):
                 for agent in agents:
-                    agent_id = agent.get('uuid') or agent.get('identity')
+                    agent_id = agent.get('uuid') or ''
+                    try:
+                        agent_management.agent_uuid(agent_id)
+                        exact_target = True
+                    except agent_management.PlatformCommandError:
+                        exact_target = False
                     agent_identity = agent.get('identity', 'unknown')
                     is_running = agent.get('state') == 'running'
                     detail = agent.get('status') or agent.get('uuid') or 'No status detail'
 
                     async def do_start(agent_ref=agent_id):
-                        try:
-                            await agent_management.start_agent(instance, agent_ref)
-                            ui.notify('Agent start command sent', type='positive')
-                            await refresh_agents()
-                        except Exception as e:
-                            ui.notify(f'Failed to start agent: {e}', type='negative')
-                            show_command_error('Agent Start Error', e)
+                        await run_agent_operation(
+                            'Start', lambda: agent_management.start_agent(instance, agent_ref),
+                            'Agent start command sent',
+                        )
 
                     async def do_stop(agent_ref=agent_id):
-                        try:
-                            await agent_management.stop_agent(instance, agent_ref)
-                            ui.notify('Agent stop command sent', type='positive')
-                            await refresh_agents()
-                        except Exception as e:
-                            ui.notify(f'Failed to stop agent: {e}', type='negative')
-                            show_command_error('Agent Stop Error', e)
+                        await run_agent_operation(
+                            'Stop', lambda: agent_management.stop_agent(instance, agent_ref),
+                            'Agent stop command sent',
+                        )
 
                     async def do_remove(agent_ref=agent_id, label=agent_identity):
                         with ui.dialog() as confirm_dialog, ui.card().classes('p-6 gap-4 min-w-96'):
@@ -188,13 +194,10 @@ def render(instance_name: str):
 
                                 async def confirm_remove():
                                     confirm_dialog.close()
-                                    try:
-                                        await agent_management.remove_agent(instance, agent_ref)
-                                        ui.notify('Agent removed', type='positive')
-                                        await refresh_agents()
-                                    except Exception as e:
-                                        ui.notify(f'Failed to remove agent: {e}', type='negative')
-                                        show_command_error('Agent Remove Error', e)
+                                    await run_agent_operation(
+                                        'Remove', lambda: agent_management.remove_agent(instance, agent_ref),
+                                        'Agent removed',
+                                    )
 
                                 ui.button('Remove', icon='delete', on_click=confirm_remove).props('color="negative"')
                         confirm_dialog.open()
@@ -216,11 +219,43 @@ def render(instance_name: str):
                                         f'/manage/{quote(instance_name, safe="")}/config-store/{quote(agent_ref, safe="")}'
                                     ),
                                 ).props('flat round color="primary"').tooltip('Config store')
-                                if is_running:
-                                    ui.button(icon='stop', on_click=do_stop).props('flat round color="warning"').tooltip('Stop agent')
+                                if exact_target:
+                                    if is_running:
+                                        action = ui.button(icon='stop', on_click=do_stop).props('flat round color="warning"').tooltip('Stop agent')
+                                    else:
+                                        action = ui.button(icon='play_arrow', on_click=do_start).props('flat round color="positive"').tooltip('Start agent')
+                                    remove = ui.button(icon='delete', on_click=do_remove).props('flat round color="negative"').tooltip('Remove agent')
+                                    agent_action_buttons.extend((action, remove))
+                                    if agent_operation:
+                                        action.disable()
+                                        remove.disable()
                                 else:
-                                    ui.button(icon='play_arrow', on_click=do_start).props('flat round color="positive"').tooltip('Start agent')
-                                ui.button(icon='delete', on_click=do_remove).props('flat round color="negative"').tooltip('Remove agent')
+                                    ui.icon('info_outline').tooltip('Lifecycle actions require the full agent UUID')
+
+    async def run_agent_operation(action, operation, success):
+        nonlocal agent_operation
+        if agent_operation:
+            ui.notify('An agent operation is already running.', type='warning')
+            return
+        agent_operation = True
+        for button in agent_action_buttons:
+            button.disable()
+        install_agent_button.disable()
+        try:
+            await operation()
+            error_log_container.visible = False
+            ui.notify(success, type='positive')
+        except Exception as e:
+            ui.notify(f'Agent {action.lower()} failed: {e}', type='negative')
+            show_command_error(f'Agent {action} Error', e)
+        finally:
+            try:
+                await refresh_agents(force=True)
+            finally:
+                agent_operation = False
+                for button in agent_action_buttons:
+                    button.enable()
+                install_agent_button.set_enabled(current_platform_state == 'running' and not remote_password_needed())
 
     async def refresh_libraries():
         nonlocal library_refresh_in_progress, last_libraries_signature
@@ -341,17 +376,13 @@ def render(instance_name: str):
             ui.spinner(size='lg')
             ui.label(source).classes('text-grey-6')
         progress_dialog.open()
-        await asyncio.sleep(0.1)
         try:
-            await agent_management.install_agent(instance, source, identity, start, config)
+            await run_agent_operation(
+                'Install', lambda: agent_management.install_agent(instance, source, identity, start, config),
+                'Agent installed successfully',
+            )
+        finally:
             progress_dialog.close()
-            ui.notify('Agent installed successfully', type='positive')
-            error_log_container.visible = False
-            await refresh_agents()
-        except Exception as e:
-            progress_dialog.close()
-            ui.notify(f'Failed to install agent: {e}', type='negative')
-            show_command_error('Agent Install Error', e)
 
     async def handle_install_library():
         source = (library_source_input.value or '').strip()
@@ -693,6 +724,7 @@ def render(instance_name: str):
                         ui.icon('smart_toy', size='sm', color='accent')
                         ui.label('Installed Agents').classes('text-xl font-bold')
 
+                    ui.button(icon='refresh', on_click=refresh_agents).props('flat round').tooltip('Refresh agents')
                     install_agent_button = ui.button('Install Agent', icon='add', on_click=lambda: install_dialog.open()).props('outline color="primary"')
                     install_agent_button.disable()
 

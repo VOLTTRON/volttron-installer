@@ -6,6 +6,8 @@ import signal
 import shlex
 from pathlib import Path
 from urllib.parse import quote
+from uuid import UUID
+from weakref import WeakValueDictionary
 
 import httpx
 
@@ -14,6 +16,8 @@ from volttron_installer import ssh_remote
 
 COMMAND_TIMEOUT = 600
 _vui_log_tokens: dict[tuple[str, str, str], str] = {}
+_vctl_locks = WeakValueDictionary()
+_pending_vctl: set[asyncio.Task] = set()
 
 # Curated list of commonly installed Eclipse VOLTTRON agents.
 # Each entry is (pypi_package_name, short_description).
@@ -95,12 +99,14 @@ source {shlex.quote(os.path.join(expanded_venv, "bin", "activate"))}
     )
     try:
         stdout_bytes, stderr_bytes = await asyncio.wait_for(process.communicate(), timeout=timeout)
-    except asyncio.TimeoutError as exc:
+    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
-            process.kill()
+            pass
         await process.communicate()
+        if isinstance(exc, asyncio.CancelledError):
+            raise
         raise PlatformCommandError(f"Command timed out after {timeout} seconds") from exc
 
     stdout = stdout_bytes.decode(errors="replace")
@@ -140,6 +146,36 @@ source {shlex.quote(f"{expanded_venv}/bin/activate")}
         command,
         timeout=timeout,
     )
+
+
+def _vctl_lock(instance: dict) -> asyncio.Lock:
+    home = instance.get("volttron_home") or ""
+    if ssh_remote.is_remote_instance(instance):
+        creds = ssh_remote.credentials_from_instance(instance)
+        key = (creds.host.lower(), creds.port, creds.username, home.rstrip("/"))
+    else:
+        key = ("local", os.path.realpath(_expand(home)))
+    lock = _vctl_locks.get(key)
+    if lock is None:
+        _vctl_locks[key] = lock = asyncio.Lock()
+    return lock
+
+
+async def _serialized_vctl(instance: dict, command: str, timeout: int = COMMAND_TIMEOUT) -> tuple[str, str]:
+    lock = _vctl_lock(instance)
+    await lock.acquire()
+    task = asyncio.create_task(_run_instance_platform_env(instance, command, timeout=timeout))
+    _pending_vctl.add(task)
+
+    def release(completed: asyncio.Task) -> None:
+        lock.release()
+        _pending_vctl.discard(completed)
+        if not completed.cancelled():
+            completed.exception()  # Retrieve even if the original caller disconnected.
+
+    task.add_done_callback(release)
+    # A cancelled UI request must not release the lock while SSH is still running.
+    return await asyncio.shield(task)
 
 
 def _parse_status_json(stdout: str) -> list[dict]:
@@ -307,17 +343,12 @@ async def list_agents(instance: dict) -> list[dict]:
     if instance.get("web_bind_address") and instance.get("web_admin_user") and instance.get("web_admin_pass"):
         try:
             return await _list_agents_rest(instance)
-        except PlatformCommandError:
-            if ssh_remote.is_remote_instance(instance):
-                raise
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
-            if ssh_remote.is_remote_instance(instance):
-                raise PlatformCommandError("Web API is not reachable for remote agent display.") from exc
-    elif ssh_remote.is_remote_instance(instance):
-        raise PlatformCommandError("Remote agent display requires the VOLTTRON web API.")
+        except (PlatformCommandError, httpx.TransportError):
+            # SSH-backed installs can still manage agents when VUI is unavailable.
+            pass
 
     try:
-        stdout, _ = await _run_instance_platform_env(
+        stdout, _ = await _serialized_vctl(
             instance,
             "vctl --json status",
             timeout=5,
@@ -336,8 +367,10 @@ async def install_agent(
     start_agent: bool = True,
     agent_config: str = "",
 ) -> str:
-    source = shlex.quote(agent_source.strip())
-    command = f"vctl install {source}"
+    source = agent_source.strip()
+    if not source or source.startswith("-"):
+        raise PlatformCommandError("Enter an agent source, not a command-line option.")
+    command = f"vctl install {shlex.quote(source)}"
     if agent_identity.strip():
         command += f" --vip-identity {shlex.quote(agent_identity.strip())}"
     if agent_config.strip():
@@ -345,7 +378,7 @@ async def install_agent(
     if start_agent:
         command += " --start"
 
-    stdout, stderr = await _run_instance_platform_env(
+    stdout, stderr = await _serialized_vctl(
         instance,
         command,
     )
@@ -444,31 +477,39 @@ async def remove_library(instance: dict, library_name: str) -> str:
     return stdout or stderr
 
 
-async def start_agent(instance: dict, agent_id: str) -> str:
-    stdout, stderr = await _run_instance_platform_env(
+def agent_uuid(value: str) -> str:
+    """Require the full canonical UUID; never fall back to a name or glob."""
+    try:
+        canonical = str(UUID(value))
+    except (ValueError, TypeError, AttributeError):
+        canonical = None
+    if canonical != value or not canonical:
+        raise PlatformCommandError("The full agent UUID is missing or invalid. Refresh the agent list.")
+    return canonical
+
+
+async def _agent_action(instance: dict, action: str, agent_id: str) -> str:
+    stdout, stderr = await _serialized_vctl(
         instance,
-        f"vctl start {shlex.quote(agent_id)}",
+        f"vctl {action} --uuid {agent_uuid(agent_id)}",
         timeout=60,
     )
+    # Core may report a stale UUID on stderr without returning a nonzero status.
+    if "error: agent not found:" in stderr:
+        raise PlatformCommandError("Agent is no longer installed. Refresh the agent list.", stdout, stderr)
     return stdout or stderr
+
+
+async def start_agent(instance: dict, agent_id: str) -> str:
+    return await _agent_action(instance, "start", agent_id)
 
 
 async def stop_agent(instance: dict, agent_id: str) -> str:
-    stdout, stderr = await _run_instance_platform_env(
-        instance,
-        f"vctl stop {shlex.quote(agent_id)}",
-        timeout=60,
-    )
-    return stdout or stderr
+    return await _agent_action(instance, "stop", agent_id)
 
 
 async def remove_agent(instance: dict, agent_id: str) -> str:
-    stdout, stderr = await _run_instance_platform_env(
-        instance,
-        f"vctl remove {shlex.quote(agent_id)}",
-        timeout=60,
-    )
-    return stdout or stderr
+    return await _agent_action(instance, "remove", agent_id)
 
 
 async def shutdown_platform(instance: dict, sudo_password: str = "") -> str:
