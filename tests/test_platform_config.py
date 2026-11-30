@@ -75,11 +75,3 @@ def test_render_platform_config(address, federation, federation_section, web_ena
             "web-secret-key": "dummy-secret",
         }
     assert {section: dict(config[section]) for section in config.sections()} == expected
-
-
-def test_default_platform_config_is_standalone():
-    config = build_platform_config(
-        "campus-a", web_enabled=False, web_bind_address="", web_secret="",
-    )
-    assert set(config) == {"volttron"}
-    assert "address" not in config["volttron"]

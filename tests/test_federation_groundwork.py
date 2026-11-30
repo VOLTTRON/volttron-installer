@@ -1,5 +1,4 @@
 import asyncio
-import configparser
 import json
 import shlex
 import stat
@@ -15,8 +14,6 @@ import zmq
 from volttron_installer import ssh_remote
 from volttron_installer.deploy_platforms import ansible_deploy, bus_adapter, target_identity
 from volttron_installer.deploy_platforms.platform_config import (
-    build_platform_config,
-    render_ini,
     write_private_config,
 )
 
@@ -29,23 +26,12 @@ EXPECTED = {
 }
 
 
-@pytest.mark.parametrize("web_enabled", [True, False])
-def test_direct_standalone_config_omits_federation(tmp_path, web_enabled):
-    sections = build_platform_config(
-        "campus-a", web_enabled=web_enabled, web_bind_address="http://localhost:8443",
-        web_secret="dummy-secret",
-    )
+def test_private_config_replaces_file_with_restricted_permissions(tmp_path):
     destination = tmp_path / "config"
     destination.write_text("old")
-    write_private_config(destination, render_ini(sections))
-    config = configparser.ConfigParser(interpolation=None)
-    config.read(destination)
-    assert dict(config["volttron"]) == EXPECTED
-    assert config.sections() == (["volttron", "web"] if web_enabled else ["volttron"])
-    if web_enabled:
-        assert dict(config["web"]) == {
-            "bind-web-address": "http://localhost:8443", "web-secret-key": "dummy-secret",
-        }
+    destination.chmod(0o644)
+    write_private_config(destination, "[volttron]\ninstance-name = campus-a\n")
+    assert destination.read_text() == "[volttron]\ninstance-name = campus-a\n"
     assert stat.S_IMODE(destination.stat().st_mode) == 0o600
     assert list(tmp_path.iterdir()) == [destination]
 
