@@ -24,7 +24,6 @@ KNOWN_AGENTS = [
     ("volttron-postgresql-historian", "PostgreSQL historian"),
     ("bacnet-scan-tool", "BACnet scanning tool"),
     ("volttron-openadr-ven", "OpenADR VEN agent"),
-    ("platform-lookup", "Platform lookup service"),
     ("volttron-testing", "Testing framework"),
 ]
 
