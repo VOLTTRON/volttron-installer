@@ -15,7 +15,7 @@ import zmq
 from volttron_installer import ssh_remote
 from volttron_installer.deploy_platforms import ansible_deploy, bus_adapter, target_identity
 from volttron_installer.deploy_platforms.platform_config import (
-    build_platform_config,
+    build_standalone_deploy_config,
     render_ini,
     write_private_config,
 )
@@ -33,7 +33,7 @@ EXPECTED = {
 
 @pytest.mark.parametrize("web_enabled", [True, False])
 def test_direct_config_preserves_effective_settings(tmp_path, web_enabled):
-    sections = build_platform_config(
+    sections = build_standalone_deploy_config(
         "campus-a", web_enabled=web_enabled, web_bind_address="http://localhost:8443",
         web_secret="dummy-secret",
     )

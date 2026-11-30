@@ -5,7 +5,7 @@ import shlex
 from volttron_installer import ssh_remote
 
 from .bus_adapter import provision_identity
-from .platform_config import build_platform_config, render_ini
+from .platform_config import build_standalone_deploy_config, render_ini
 
 
 async def create_remote_venv(instance: dict, venv_path: str) -> str:
@@ -47,7 +47,7 @@ async def configure_remote_volttron(
 
     bind_address = web_bind_address
     web_secret = secrets.token_urlsafe(32) if web_enabled else ""
-    config_content = render_ini(build_platform_config(
+    config_content = render_ini(build_standalone_deploy_config(
         instance_name, web_enabled=web_enabled, web_bind_address=bind_address, web_secret=web_secret,
     ))
     await ssh_remote.write_private_text_atomic(instance, f"{expanded_home}/config", config_content)
