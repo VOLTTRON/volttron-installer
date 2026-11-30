@@ -1,29 +1,29 @@
-name: Python package
+name: Run Pytests
 
-on: [push]
+on:
+  push:
+    paths:
+      - '**.py'
+      - '**.toml'
+      - '**.yaml'
+      - '**.yml'
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+    paths:
+      - '**.py'
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  LANG: en_US.utf-8
+  LC_ALL: en_US.utf-8
 
 jobs:
-  build:
-
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["pypy3.10", "3.10", "3.11", "3.12"] # , "3.13"]
-
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements-dev.txt
-      
-      - name: Install local package
-        run: |
-          python -m pip install --upgrade .
-
-      - name: Run tests
-        run: pytest -v --tb=short --disable-warnings --maxfail=1
+  test-with-latest-volttron:
+    uses: eclipse-volttron/github-tooling/.github/workflows/run-tests.yml@main

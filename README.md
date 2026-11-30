@@ -1,186 +1,142 @@
-# VOLTTRON Installer
+# VOLTTRON NiceGUI Installer & Management Suite
 
-The VOLTTRON Installer is a tool designed to simplify the installation and configuration of the VOLTTRON platform, an open-source distributed control system platform for integrating with building systems and devices.
+Eclipse VOLTTRON™ (VOLTTRON/volttron) is an open source platform for distributed sensing and control. The platform provides services for collecting and storing data from buildings and devices and provides an environment for developing applications which interact with that data.
 
-## Overview
+[![Eclipse VOLTTRON™](https://img.shields.io/badge/Eclips%20VOLTTRON--red.svg)](https://volttron.readthedocs.io/en/latest/)
+![Python 3.10](https://img.shields.io/badge/python-3.10-blue.svg)
+![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)
+[![pypi version](https://img.shields.io/pypi/v/volttron.svg)](https://pypi.org/project/volttron/)
 
-The VOLTTRON Installer provides:
-- Easy installation of the core VOLTTRON platform
-- Automated configuration of various platform components
-- Support for both development and production deployments
-- Integration with building systems and IoT devices
+## Installation
 
-## System Requirements
+It is recommended to use a virtual environment for installing this application.
 
-### Base System Requirements
-
-When running on bare metal, ensure your system has:
-
-- **Python**: 3.10 or above
-- **System Dependencies**:
-  ```bash
-  sudo apt update
-  sudo apt install -y build-essential libffi-dev libssl-dev git python3-dev python3-venv unzip
-  ```
-
-### Generating SSH Key
-
-To run the installer, there must be a secure SSH Key for each host. To generate these 
-keys, you first need to generate your private key:
-
-   *Note: The keygen will ask to create a directory:
-   ``` /home/$USER/.ssh```
-   . Simply click enter and allow the automatic location be used. This will assist in Known Hosts Generation.*
-
-   - **Generate Key**
-      
-      ```bash
-      ssh-keygen -t rsa
-      ```
-
-### Generating Known Hosts
-For each host, you must add it to the known_hosts file. You can do so by running:
-
-- **Generate Known Hosts**
-   ```bash
-   ssh -i ~/.ssh/id_rsa <hostname>
-   ```
-
-
-## Installation Options
-
-### Option 1: Direct Installation with Pip
-
-1. **Create a Virtual Environment** (recommended)
-   ```bash
-   python3 -m venv venv
-   source venv/bin/activate
-   ```
-
-2. **Install VOLTTRON Installer**
-   ```bash
-   pip install git+https://github.com/VOLTTRON/volttron-installer.git,develop
-   ```
-3. **Install VOLTTRON Ansible**
-      
-      ```bash
-      ansible-galaxy collection install git+https://github.com/eclipse-volttron/volttron-ansible.git,develop
-      ```
-      *For more information, see the VOLTTRON Ansible repository at https://github.com/eclipse-volttron/volttron-ansible.git*
-
-4. **Run the Installer**
-   ```bash
-   reflex run
-   ```
-
-### Option 2: Development Installation
-
-1. **Clone the Repository**
-   ```bash
-   git clone https://github.com/VOLTTRON/volttron-installer.git
-   cd volttron-installer
-   ```
-
-2. **Create and Activate Virtual Environment**
-   ```bash
-   python3 -m venv venv
-   source venv/bin/activate
-   ```
-
-3. **Install in Development Mode**
-   ```bash
-   pip install -r requirements.txt
-   pip install -e .
-   ```
-4. **Install VOLTTRON Ansible**
-      ```bash
-      ansible-galaxy collection install git+https://github.com/eclipse-volttron/volttron-ansible.git,develop
-      ```
-      *For more information, see the VOLTTRON Ansible repository at https://github.com/eclipse-volttron/volttron-ansible.git*
-5. **Run the Installer**
-   ```bash
-   reflex run
-   ```
-
-### Option 3: Using VS Code Dev Containers
-
-The repository includes a Dev Container configuration that allows you to develop and test the project in a consistent environment.
-
-#### Prerequisites
-
-- [VS Code](https://code.visualstudio.com/download)
-- [Docker](https://docs.docker.com/get-docker/)
-- [VS Code Remote - Containers Extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)
-
-#### Steps
-
-1. **Clone the Repository**
-   ```bash
-   git clone https://github.com/VOLTTRON/volttron-installer.git
-   cd volttron-installer
-   ```
-2. **Install VOLTTRON Ansible**
-      ```bash
-      ansible-galaxy collection install git+https://github.com/eclipse-volttron/volttron-ansible.git,develop
-      ```
-   *For more information, see the VOLTTRON Ansible repository at https://github.com/eclipse-volttron/volttron-ansible.git*
-
-3. **Open in VS Code**
-   ```bash
-   code .
-   ```
-
-4. **Reopen in Container**
-   When prompted by VS Code, click "Reopen in Container" or use the command palette (F1) and select "Remote-Containers: Reopen in Container".
-
-5. **Testing Pull Requests**
-   Once the container is running, you can test pull requests using the included script:
-   ```bash
-   test-pr [PR-NUMBER]
-   ```
-
-6. **Clean Up After Testing**
-   When finished testing, clean up using:
-   ```bash
-   cleanup-pr
-   ```
-
-## Usage
-
-After installation, run the VOLTTRON Installer:
-
-```bash
-reflex run
+```shell
+python -m venv env
+source env/bin/activate
 ```
 
-Follow the interactive prompts to configure your VOLTTRON installation.
+Install the package and its dependencies (BACnet stack is pulled from GitHub forks until published to PyPI):
 
-## Configuration Options
+```bash
+pip install "git+https://github.com/eclipse-volttron/volttron-installer.git@main"
+```
 
-The installer supports various configuration options:
+Or, for local development from a cloned repo:
 
-- Platform installation path
-- Message bus configuration
-- Agent selection and configuration
-- Security settings
-- Historian database configuration
+```bash
+pip install -e .
+```
 
-## Contributing
+The Ansible collection for platform deployments must be installed separately (it is a Galaxy collection, not a pip package):
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+```bash
+ansible-galaxy collection install -f git+https://github.com/riley206-pnnl/volttron-ansible.git,develop
+```
 
-## License
+### Quick Start
 
-Copyright 2025 Battelle Memorial Institute
+1. Start the web interface:
+   ```bash
+   volttron-installer
+   ```
+   The interface will be available at `http://localhost:8080` (or `http://<your-server-ip>:8080`).
 
-Licensed under the Apache License, Version 2.0 (the "License"); you may not
-use this file except in compliance with the License. You may obtain a copy
-of the License at
+   Available options:
+   ```
+   volttron-installer --help
 
-    http://www.apache.org/licenses/LICENSE-2.0
-    
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
-WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
-License for the specific language governing permissions and limitations
-under the License.
+   --host HOST              Bind address (default: 0.0.0.0)
+   --port PORT              Port to listen on (default: 8080)
+   --ssl-cert PATH          PEM certificate file for HTTPS
+   --ssl-key PATH           PEM private key file for HTTPS
+   --ssl-key-password PW    Password for encrypted private key
+   --storage-secret SECRET  NiceGUI session storage secret
+   --data-dir PATH          Directory for runtime data (instances, Ansible configs)
+   --show / --no-show       Open a browser on startup (default: no-show)
+   ```
+
+2. Create a new platform deployment through the UI and fill in the target host details.
+
+3. Deploy the platform — the installer will use Ansible to create a virtual environment, install modular VOLTTRON packages, and configure a systemd service on the target host.
+
+4. Manage agents, view logs, and configure historians from the instance management pages.
+
+### Optional HTTPS
+
+HTTP is used by default. To start the installer with HTTPS, provide a PEM-encoded certificate and private key via CLI flags:
+
+```bash
+volttron-installer --ssl-cert /path/to/domain.crt --ssl-key /path/to/domain.key
+```
+
+Or via environment variables (back-compatible with earlier installs):
+
+```bash
+export VOLTTRON_INSTALLER_SSL_CERTFILE=/path/to/domain.crt
+export VOLTTRON_INSTALLER_SSL_KEYFILE=/path/to/domain.key
+volttron-installer
+```
+
+For an encrypted private key, pass the password with `--ssl-key-password` or set `VOLTTRON_INSTALLER_SSL_KEYFILE_PASSWORD`.
+
+To generate a self-signed certificate for testing:
+
+```bash
+openssl req -x509 -newkey rsa:4096 -keyout server.key -out server.crt -sha256 -days 365 -nodes -subj "/CN=localhost"
+```
+
+When HTTPS is enabled, the interface is available at `https://localhost:8080`. Both certificate and key variables are required; otherwise startup fails with a clear error.
+
+## Ansible Deployments
+
+New platform deployments use the modular `volttron.deployment` Ansible collection. When a sibling `../volttron-ansible` checkout is present, the installer uses that local collection so local development changes are picked up. Otherwise it falls back to the `develop` branch:
+
+```bash
+ansible-galaxy collection install -f git+https://github.com/riley206-pnnl/volttron-ansible.git,develop
+```
+
+The target host must have Python 3.10+, `python3-venv`, pip, git, and systemd available. The Ansible flow:
+
+- Creates a virtual environment on the target host
+- Installs the modular VOLTTRON packages
+- Writes the platform configuration
+- Installs and enables a systemd service
+- Configures the web user and VUI REST API when web is enabled
+- Starts the platform through systemd
+
+Local and remote deployments need either passwordless sudo or the sudo password entered in Advanced Settings during deployment. The sudo password is only passed to Ansible for that run and is not saved.
+
+Generated inventory and config files are written under `ansible_deployments/` and are local runtime data.
+
+## SSH Management
+
+On the New Platform screen, turn off **Install Locally?** and enter the remote host, SSH username, and port. Remote deployments use SSH key authentication. Create a key on the installer host, add the public key to the remote user's `~/.ssh/authorized_keys`, and enter the private key path in the installer.
+
+Remote management actions such as agent install, library install, log tail, and delete run over SSH. Remote instance pages do not continuously poll SSH-heavy panels; use the refresh buttons for current log, agent, and library data.
+
+## Contributing to VOLTTRON
+
+Please see the [contributing.md](CONTRIBUTING.md) document before contributing to this repository.
+
+Please see [developing_on_modular.md](DEVELOPING_ON_MODULAR.md) document for developing your agents against volttron.
+
+Full VOLTTRON documentation available at [VOLTTRON Readthedocs](https://volttron.readthedocs.io)
+
+# Disclaimer Notice
+
+This material was prepared as an account of work sponsored by an agency of the
+United States Government.  Neither the United States Government nor the United
+States Department of Energy, nor Battelle, nor any of their employees, nor any
+jurisdiction or organization that has cooperated in the development of these
+materials, makes any warranty, express or implied, or assumes any legal
+liability or responsibility for the accuracy, completeness, or usefulness or any
+information, apparatus, product, software, or process disclosed, or represents
+that its use would not infringe privately owned rights.
+
+Reference herein to any specific commercial product, process, or service by
+trade name, trademark, manufacturer, or otherwise does not necessarily
+constitute or imply its endorsement, recommendation, or favoring by the United
+States Government or any agency thereof, or Battelle Memorial Institute. The
+views and opinions of authors expressed herein do not necessarily state or
+reflect those of the United States Government or any agency thereof.
