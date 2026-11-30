@@ -1,7 +1,9 @@
-reflex==0.7.11
-python-dotenv==1.0.1
-pydantic
-pydantic-settings
-loguru
-aiofiles
--e git+https://github.com/riley206-pnnl/bacnet-scan-tool.git@feature/bacnet-tests#egg=bacnet_scan_tool
+nicegui>=1.4.0
+httpx>=0.24.0
+pyzmq>=25.0.0
+passlib[argon2]>=1.7.4
+argon2-cffi>=23.1.0
+paramiko>=3.4.0
+ansible>=9.0.0
+PyYAML>=6.0.0
+psycopg2-binary>=2.9.0

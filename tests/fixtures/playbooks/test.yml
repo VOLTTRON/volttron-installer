@@ -1,7 +1,0 @@
-
----
-- hosts: all
-  tasks:
-    - name: Test task
-      debug:
-        msg: "Test playbook"
