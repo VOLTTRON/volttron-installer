@@ -472,11 +472,14 @@ def _bootstrap_python_playbook() -> list[dict[str, Any]]:
         "gather_facts": True,
         "tasks": [
             {
-                "name": "Install uv prerequisites on apt systems",
+                "name": "Install Python bootstrap prerequisites on apt systems",
                 "ansible.builtin.apt": {
                     "name": [
                         "ca-certificates",
                         "curl",
+                        # Ansible's pip module imports packaging in the system Python
+                        # before it can create the managed virtual environment.
+                        "python3-packaging",
                     ],
                     "state": "present",
                     "update_cache": True,
