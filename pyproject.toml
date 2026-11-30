@@ -28,7 +28,10 @@ protocol-proxy-bacnet = { git = "https://github.com/eclipse-volttron/lib-protoco
 protocol-proxy = { git = "https://github.com/eclipse-volttron/lib-protocol-proxy.git", rev = "bbba8684f085f1ab6e984839248ad637953392a6" }
 
 [tool.poetry.group.dev.dependencies]
+# The workflow suite uses NiceGUI's in-process user simulator.
+nicegui = ">=3.2,<4"
 pytest = "^8.0.0"
+pytest-asyncio = "^1.0"
 
 [tool.poetry.scripts]
 volttron-installer = "volttron_installer.cli:main"
@@ -41,6 +44,8 @@ split_before_logical_operator = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [build-system]
 requires = ["poetry-core>=1.2.0"]
