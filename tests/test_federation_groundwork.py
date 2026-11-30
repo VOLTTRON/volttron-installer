@@ -1,9 +1,6 @@
 import asyncio
-import json
 import shlex
 import stat
-import subprocess
-import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, Mock
 
@@ -12,7 +9,7 @@ import yaml
 import zmq
 
 from volttron_installer import ssh_remote
-from volttron_installer.deploy_platforms import ansible_deploy, bus_adapter, target_identity
+from volttron_installer.deploy_platforms import ansible_deploy, bus_adapter
 from volttron_installer.deploy_platforms.platform_config import (
     write_private_config,
 )
@@ -102,30 +99,6 @@ def test_public_key_parser_rejects_secrets_and_normalizes_format():
         with pytest.raises(bus_adapter.PlatformIdentityError) as failure:
             bus_adapter.parse_public_key(output)
         assert secret not in str(failure.value)
-
-
-def test_native_key_provision_and_reuse(tmp_path):
-    pytest.importorskip("volttron.auth.zap.credentials_creator")
-    instance = {"is_local": True, "venv": sys.prefix, "volttron_home": str(tmp_path)}
-    credential = asyncio.run(bus_adapter.provision_identity(instance))
-    path = tmp_path / "credentials_store" / "platform.json"
-    original = path.read_bytes()
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert json.loads(original)["publickey"] == credential
-    assert asyncio.run(bus_adapter.provision_identity(instance)) == credential
-    assert path.read_bytes() == original
-
-    invalid = b'{"secretkey": "must-not-leak"}'
-    path.write_bytes(invalid)
-    with pytest.raises(bus_adapter.PlatformIdentityError) as failure:
-        asyncio.run(bus_adapter.provision_identity(instance))
-    assert path.read_bytes() == invalid
-    result = subprocess.run(
-        [sys.executable, target_identity.__file__, str(tmp_path)], capture_output=True, check=False,
-    )
-    assert result.returncode != 0
-    assert b"must-not-leak" not in result.stdout + result.stderr
-    assert "must-not-leak" not in str(failure.value)
 
 
 @pytest.fixture

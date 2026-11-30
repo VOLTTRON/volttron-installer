@@ -160,6 +160,45 @@ selected non-secret config settings, not the raw config. Use **Check for changes
 the live values against the import. Imported records are read-only; **Forget import** removes
 only the installer record.
 
+## Testing
+
+Install the development dependencies with `poetry install --with dev` and run
+`poetry run pytest` from the repository root. This is the fast PR suite. It
+uses NiceGUI's in-process user simulation; it needs no browser, VOLTTRON
+platform, SSH server, or systemd target.
+
+### Opt-in: native key provisioning
+
+Use a Linux target Python environment with the compatible modular
+`volttron-core`, `volttron-lib-auth`, `volttron-lib-zmq`, and PyZMQ dependencies installed. Pass its
+interpreter explicitly; it does not have to be the installer test environment.
+The test uses a temporary VOLTTRON home and does not start a service.
+
+```bash
+VOLTTRON_TEST_TARGET_PYTHON=/absolute/path/to/target-venv/bin/python \
+    poetry run pytest integration_tests/test_native_identity.py
+```
+
+### Opt-in: local Ansible/systemd deployment
+
+Run **inside a fresh disposable Ubuntu VM**, never on a production or developer
+host. The VM needs systemd as PID 1, a non-root user with passwordless sudo,
+Ansible (`ansible-playbook` and `ansible-galaxy`) on that user's PATH, `ss`
+from `iproute2`, and network access for the pinned collection and target
+packages. Install the installer development dependencies in the VM first.
+
+```bash
+VOLTTRON_TEST_DISPOSABLE_VM=1 \
+    poetry run pytest integration_tests/test_systemd_deployment.py
+```
+
+The test deploys one standalone instance with web disabled, checks its systemd
+service, public key and TCP listener state, and attempts to remove its unique
+service even on failure. The deployment has a 30-minute deadline. Destroy the
+VM after the run, including after timeout or cleanup failure: the installer can
+change system packages and bootstrapped tools that the test does not undo.
+This smoke test does not exercise deployment over SSH.
+
 ## Contributing to VOLTTRON
 
 Please see the [contributing.md](CONTRIBUTING.md) document before contributing to this repository.
