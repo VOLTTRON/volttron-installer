@@ -1,7 +1,6 @@
 import asyncio
 import json
 import os
-import re
 import secrets
 import shlex
 import shutil
@@ -16,7 +15,7 @@ import yaml
 
 from volttron_installer import ssh_remote
 
-from . import bus_adapter
+from . import bus_adapter, preflight
 from .platform_config import build_platform_config, write_private_config
 
 
@@ -147,17 +146,9 @@ def _write_sudo_askpass_helper(become_password: str) -> str:
     fd, path = tempfile.mkstemp(prefix="volttron-sudo-askpass-", text=True)
     with os.fdopen(fd, "w", encoding="utf-8") as file:
         file.write("#!/bin/sh\n")
-        file.write("cat <<'EOF'\n")
-        file.write(become_password)
-        file.write("\nEOF\n")
+        file.write(f"printf '%s\\n' {shlex.quote(become_password)}\n")
     os.chmod(path, 0o700)
     return path
-
-
-def _safe_alias(name: str) -> str:
-    alias = re.sub(r"[^A-Za-z0-9_-]+", "-", name.strip())
-    alias = alias.strip("-")
-    return alias or "volttron-instance"
 
 
 def _normalize_web_address(address: str, host: str, is_local: bool) -> str:
@@ -166,9 +157,9 @@ def _normalize_web_address(address: str, host: str, is_local: bool) -> str:
 
     parsed = urlparse(address)
     if not parsed.hostname or parsed.hostname == "0.0.0.0":
-        netloc = host
+        netloc = f"[{host}]" if ":" in host else host
         if parsed.port:
-            netloc = f"{host}:{parsed.port}"
+            netloc = f"{netloc}:{parsed.port}"
         return urlunparse(parsed._replace(netloc=netloc))
     return address
 
@@ -401,7 +392,7 @@ def prepare_ansible_files(
     web_admin_password: str = "",
     host_key_pin: ssh_remote.SSHHostKeyPin | None = None,
 ) -> tuple[Path, Path, str, str]:
-    host_alias = _safe_alias(instance_name)
+    host_alias = preflight.validate_instance_name(instance_name)
     deployment_dir = ANSIBLE_ROOT / host_alias
     config_root = deployment_dir / "config"
     host_config_dir = config_root / host_alias
@@ -696,6 +687,12 @@ async def deploy_with_ansible(
     ansible_source: str = "",
     host_key_pin: ssh_remote.SSHHostKeyPin | None = None,
 ) -> AnsibleDeploymentResult:
+    instance_name = preflight.validate_instance_name(instance_name)
+    if not is_local:
+        target = preflight.remote_target(host, username, ssh_port, ssh_key_path, ignore_host_keys)
+        host, username, ssh_port, ssh_key_path = (
+            target["host"], target["ssh_username"], target["ssh_port"], target["ssh_key_path"]
+        )
     identity_target = {
         "is_local": is_local,
         "host": host,

@@ -7,6 +7,7 @@ from urllib.parse import urlparse, urlunparse
 
 import volttron_installer.db as db
 from volttron_installer.dark import dark_mode_control
+from volttron_installer.deploy_platforms import preflight
 
 def generate_instance_name():
     return 'volttron-' + ''.join(random.choices(string.ascii_lowercase + string.digits, k=6))
@@ -102,6 +103,30 @@ def render(copy_from: str | None = None):
     defaults, source_instance = _copy_defaults(copy_from)
     default_name = defaults['name']
 
+    def ssh_target():
+        return preflight.remote_target(
+            host_input.value, username_input.value, ssh_port_input.value,
+            (key_path_input.value or '').strip() or '~/.ssh/volttron_installer',
+            bool(ignore_host_keys_checkbox.value),
+        )
+
+    async def test_remote_connection():
+        test_connection_button.disable()
+        try:
+            target = ssh_target()
+            await preflight.pin_host_key(target)
+            await preflight.check_key_access(target)
+            sudo_ready = await preflight.check_sudo(target)
+            trust = '' if 'ssh_host_key_pin' in target else ' (host verification disabled)'
+            if sudo_ready:
+                ui.notify(f'SSH key access and non-interactive sudo are ready{trust}.', type='positive')
+            else:
+                ui.notify(f'SSH key access works{trust}, but non-interactive sudo is unavailable.', type='warning')
+        except Exception as exc:
+            ui.notify(f'Connection check failed: {exc}', type='negative')
+        finally:
+            test_connection_button.enable()
+
     async def perform_install():
         is_local_install = install_target_toggle.value == 'Local'
         install_target = 'local' if is_local_install else 'remote'
@@ -116,79 +141,23 @@ def render(copy_from: str | None = None):
         from volttron_installer.deploy_platforms.port_allocator import allocate_remote_web_bind_address, allocate_web_bind_address
 
         try:
+            instance_name = preflight.validate_instance_name(instance_name_input.value)
             if any(
-                record.get('deployment_method') == 'adopted' and record.get('name') == instance_name_input.value
+                record.get('deployment_method') == 'adopted' and record.get('name') == instance_name
                 for record in db.get_instances()
             ):
                 raise ValueError('An imported platform already uses this name. Choose another name.')
             ssh_instance = None
             host_key_pin = None
             if not is_local_install:
-                if not (host_input.value or '').strip():
-                    raise Exception('Remote host is required.')
-                if not (username_input.value or '').strip():
-                    raise Exception('SSH username is required.')
-
-                temp_password = temporary_password_input.value or ''
-                sudo_setup_password = sudo_password_input.value or temp_password
-                key_path = (key_path_input.value or '~/.ssh/volttron_installer').strip()
-                ssh_instance = {
-                    'host': (host_input.value or '').strip(),
-                    'ssh_username': (username_input.value or '').strip(),
-                    'ssh_port': ssh_port_input.value or '22',
-                    'ssh_key_path': key_path,
-                    'ssh_ignore_host_keys': bool(ignore_host_keys_checkbox.value),
-                    'is_local': False,
-                }
-                from volttron_installer import ssh_remote
+                ssh_instance = ssh_target()
                 if ssh_instance['ssh_ignore_host_keys']:
                     ui.notify('SSH host verification disabled for this deployment.', type='warning')
-                else:
-                    status_label.set_text('Verifying SSH host identity...')
-                    host_key_pin = await ssh_remote.verify_host_key(ssh_instance)
-                    ssh_instance['ssh_host_key_pin'] = host_key_pin
-                password_instance = {
-                    **ssh_instance,
-                    'ssh_key_path': '',
-                    'ssh_password': temp_password,
-                }
-                sudo_instance = {
-                    **ssh_instance,
-                    'ssh_password': sudo_setup_password,
-                }
-                status_label.set_text('Testing SSH key access...')
-                try:
-                    await ssh_remote.test_connection(ssh_instance)
-                except ssh_remote.SSHHostKeyError:
-                    raise
-                except Exception:
-                    if not temp_password:
-                        raise Exception(
-                            'SSH key access failed. Enter the temporary remote password so the installer can '
-                            'install its public key, or add the public key manually.'
-                        )
-                    status_label.set_text('Installing SSH key with temporary password...')
-                    private_key_path, public_key = ssh_remote.ensure_local_key_pair(key_path)
-                    await ssh_remote.install_public_key(password_instance, public_key)
-                    ssh_instance['ssh_key_path'] = private_key_path
-                    status_label.set_text('Re-testing SSH key access...')
-                    await ssh_remote.test_connection(ssh_instance)
-
-                status_label.set_text('Checking sudo access...')
-                try:
-                    await ssh_remote.run(ssh_instance, 'sudo -n true', timeout=30)
-                except ssh_remote.SSHHostKeyError:
-                    raise
-                except Exception:
-                    if not sudo_setup_password:
-                        raise Exception(
-                            'Remote sudo requires a password. Enter the temporary remote password so the '
-                            'installer can configure non-interactive sudo for Ansible, or configure '
-                            'passwordless sudo manually.'
-                        )
-                    status_label.set_text('Configuring non-interactive sudo...')
-                    await ssh_remote.ensure_passwordless_sudo(sudo_instance)
-                    await ssh_remote.run(ssh_instance, 'sudo -n true', timeout=30)
+                temp_password = temporary_password_input.value or ''
+                await preflight.prepare_remote(
+                    ssh_instance, temp_password, sudo_password_input.value or temp_password, status_label.set_text,
+                )
+                host_key_pin = ssh_instance.get('ssh_host_key_pin')
             else:
                 status_label.set_text('Checking local sudo access...')
                 sudo_check = await asyncio.to_thread(
@@ -205,7 +174,7 @@ def render(copy_from: str | None = None):
 
             venv_path = venv_input.value if venv_input.value else '~/volttron.venv'
             volttron_home = volttron_home_input.value if volttron_home_input.value else '~/.volttron'
-            host = 'localhost' if is_local_install else host_input.value
+            host = 'localhost' if is_local_install else ssh_instance['host']
             web_bind_address = web_bind_address_input.value or (
                 "http://127.0.0.1:8443" if is_local_install else "http://0.0.0.0:8443"
             )
@@ -271,13 +240,13 @@ def render(copy_from: str | None = None):
             ssl_key = (web_ssl_key_input.value or '').strip()
             from volttron_installer.deploy_platforms.ansible_deploy import deploy_with_ansible
             ansible_result = await deploy_with_ansible(
-                instance_name=instance_name_input.value,
+                instance_name=instance_name,
                 is_local=is_local_install,
                 host=host,
-                username=(username_input.value or '').strip() if not is_local_install else '',
-                ssh_port=ssh_port_input.value or '22',
-                ssh_key_path=(key_path_input.value or '').strip() if not is_local_install else '',
-                ignore_host_keys=bool(ignore_host_keys_checkbox.value),
+                username=ssh_instance['ssh_username'] if ssh_instance else '',
+                ssh_port=ssh_instance['ssh_port'] if ssh_instance else 22,
+                ssh_key_path=ssh_instance['ssh_key_path'] if ssh_instance else '',
+                ignore_host_keys=bool(ssh_instance and ssh_instance['ssh_ignore_host_keys']),
                 volttron_home=volttron_home,
                 volttron_venv=venv_path,
                 web_enabled=web_interface_toggle.value,
@@ -285,7 +254,7 @@ def render(copy_from: str | None = None):
                 web_ssl_cert=ssl_cert,
                 web_ssl_key=ssl_key,
                 extra_packages=extra_packages,
-                become_password=sudo_password_input.value or temporary_password_input.value or '',
+                become_password=(sudo_password_input.value or '') if is_local_install else '',
                 http_proxy=http_proxy_input.value or '',
                 https_proxy=https_proxy_input.value or '',
                 python_interpreter=python_path_input.value or 'auto',
@@ -298,7 +267,7 @@ def render(copy_from: str | None = None):
             dialog.close()
 
             instance_data = {
-                'name': instance_name_input.value,
+                'name': instance_name,
                 'type': 'Modular',
                 'host': host,
                 'is_local': is_local_install,
@@ -306,7 +275,7 @@ def render(copy_from: str | None = None):
                 'venv': venv_path,
                 'volttron_home': volttron_home,
                 'deployment_method': 'ansible',
-                'systemd_service': f'volttron-{instance_name_input.value}.service',
+                'systemd_service': f'volttron-{instance_name}.service',
                 'ansible_inventory': str(ansible_result.inventory_path),
                 'ansible_host_alias': ansible_result.host_alias,
                 'web_enabled': bool(web_interface_toggle.value),
@@ -396,6 +365,7 @@ def render(copy_from: str | None = None):
                         temporary_password_input = ui.input('Temporary SSH/Sudo Password', password=True, password_toggle_button=True).props('outlined rounded color="primary" autocomplete="current-password"').classes('w-full')
                         ui.label('Used only during this deployment to install the SSH key on a fresh host and, if needed, configure non-interactive sudo for apt and systemd. It is not saved.').classes('text-grey-6 text-sm')
                         ui.label('After setup, deployment continues with key-based SSH and passwordless sudo. Leave blank when both are already configured.').classes('text-grey-6 text-sm')
+                        test_connection_button = ui.button('Test SSH Connection', icon='network_check', on_click=test_remote_connection).props('outline')
                         with ui.expansion('How to create an SSH key', icon='key').classes('w-full').props('header-class="text-muted"'):
                             with ui.column().classes('w-full gap-2 p-4 rounded border'):
                                 ui.label('Run these commands on the machine running this installer:').classes('text-grey-6 text-sm')
@@ -439,8 +409,12 @@ def render(copy_from: str | None = None):
 
                 with ui.column().classes('w-full gap-6'):
                     def update_paths(e):
-                        volttron_home_input.value = f'~/.{e.value}'
-                        venv_input.value = f'~/.{e.value}.venv'
+                        try:
+                            name = preflight.validate_instance_name(e.value)
+                        except ValueError:
+                            return
+                        volttron_home_input.value = f'~/.{name}'
+                        venv_input.value = f'~/.{name}.venv'
 
                     instance_name_input = ui.input('Instance Name', value=default_name, on_change=update_paths).props('outlined rounded color="primary"').classes('w-full')
 

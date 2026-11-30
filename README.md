@@ -118,13 +118,17 @@ The target host must have Python 3.10+, `python3-venv`, pip, git, and systemd av
 - Configures the web user and VUI REST API when web is enabled
 - Starts the platform through systemd
 
-Local and remote deployments need either passwordless sudo or the sudo password entered in Advanced Settings during deployment. The sudo password is only passed to Ansible for that run and is not saved.
+Local deployments need passwordless sudo or a sudo password in Advanced Settings. Remote
+deployments use key-based SSH and non-interactive sudo. If needed, the installer can use
+temporary credentials to set these up on the remote target. Passwords are not saved.
 
 Generated inventory and config files are written under `ansible_deployments/` and are local runtime data.
 
 ## SSH Management
 
-On the New Platform screen, turn off **Install Locally?** and enter the remote host, SSH username, and port. Remote deployments use SSH key authentication. Create a key on the installer host, add the public key to the remote user's `~/.ssh/authorized_keys`, and enter the private key path in the installer.
+On **New Platform**, select **Remote** and enter the host, SSH username, port, and private
+key path. Use **Test SSH Connection** to check host trust, key login, and non-interactive
+sudo without changing the remote host.
 
 Before deploying remotely, verify the server's SSH host-key fingerprint through a trusted
 source and add its verified key to the installer account's `~/.ssh/known_hosts`. An unknown

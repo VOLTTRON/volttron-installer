@@ -31,6 +31,10 @@ class SSHHostKeyError(SSHCommandError):
     """The target host's SSH identity could not be verified."""
 
 
+class SSHAuthenticationError(SSHCommandError):
+    """SSH rejected the supplied credentials."""
+
+
 @dataclass(frozen=True)
 class SSHHostKeyPin:
     lookup_name: str
@@ -189,6 +193,11 @@ def _connect(creds: SSHCredentials):
         raise SSHHostKeyError(
             f"SSH host key changed for {creds.host}:{creds.port}; verify the host fingerprint."
         ) from None
+    except paramiko.AuthenticationException as exc:
+        client.close()
+        raise SSHAuthenticationError(
+            f"SSH authentication failed for {creds.username}@{creds.host}:{creds.port}: {exc}"
+        ) from exc
     except Exception as exc:
         client.close()
         if creds.host_key_pin is not None and not isinstance(
