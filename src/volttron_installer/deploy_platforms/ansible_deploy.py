@@ -281,7 +281,12 @@ def _inventory_host_vars(
     host_vars: dict[str, Any] = {
         "volttron_home": volttron_home,
         "volttron_venv": volttron_venv,
-        "volttron_log_file": f"{_expand(volttron_home).rstrip('/')}/volttron.log",
+        # Preserve remote paths so Ansible expands '~' using the remote user's home.
+        "volttron_log_file": (
+            f"{_expand(volttron_home).rstrip('/')}/volttron.log"
+            if is_local
+            else f"{volttron_home.rstrip('/')}/volttron.log"
+        ),
         "python_interpreter": resolved_python_interpreter,
         "volttron_bootstrap_python": use_managed_python,
         "volttron_python_version": "3.10",
