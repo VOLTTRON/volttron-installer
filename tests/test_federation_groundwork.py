@@ -51,25 +51,42 @@ def test_direct_standalone_config_omits_federation(tmp_path, web_enabled):
 
 
 @pytest.mark.parametrize("web_enabled,tls", [(False, False), (True, False), (True, True)])
-def test_ansible_config_preserves_collection_interface(web_enabled, tls):
+def test_ansible_payload_separates_ini_sections_from_web_setup(web_enabled, tls):
     payload = ansible_deploy._platform_config(
         instance_name="campus-a", web_enabled=web_enabled, web_bind_address="http://localhost:8443",
         web_secret="dummy-secret", web_admin_user="user", web_admin_password="password",
         web_ssl_cert="/cert" if tls else "", web_ssl_key="/key" if tls else "",
     )
-    effective = {k: str(v) for k, v in payload["config"].items() if k in EXPECTED}
-    assert effective == EXPECTED
+    sections = payload["config"]
+    assert set(sections) == ({"volttron", "web"} if web_enabled else {"volttron"})
+    assert {k: str(v) for k, v in sections["volttron"].items()} == EXPECTED | {"messagebus": "zmq"}
     assert payload["agents"] == {}
-    values = payload["config"]
-    assert values["messagebus"] == "zmq"
-    assert values["web-enabled"] == web_enabled
-    assert ("bind-web-address" in values) == web_enabled
-    assert ("web-ssl-cert" in values) == tls
-    assert ("web-ssl-key" in values) == tls
+    expected_setup = {"enabled": web_enabled}
     if web_enabled:
-        assert values["bind-web-address"] == (
-            "https://localhost:8443" if tls else "http://localhost:8443"
-        )
+        expected_setup.update({
+            "admin-user": "user", "admin-password": "password", "admin-groups": ["admin", "vui"],
+        })
+        expected_web = {
+            "bind-web-address": "https://localhost:8443" if tls else "http://localhost:8443",
+            "web-secret-key": "dummy-secret",
+        }
+        if tls:
+            expected_web.update({"web-ssl-cert": "/cert", "web-ssl-key": "/key"})
+        assert sections["web"] == expected_web
+    assert payload["web_setup"] == expected_setup
+
+
+def test_ansible_rejects_collection_without_sectioned_installer(monkeypatch):
+    monkeypatch.setattr(ansible_deploy, "_find_executable", lambda name: name)
+    runner = AsyncMock(side_effect=[
+        ("", ""), ("", ""), ansible_deploy.AnsibleDeployError("playbook not found"),
+    ])
+    monkeypatch.setattr(ansible_deploy, "_run_command", runner)
+    with pytest.raises(ansible_deploy.AnsibleDeployError, match="updated volttron-ansible checkout"):
+        asyncio.run(ansible_deploy.ensure_ansible_ready())
+    assert runner.call_args.args[0] == [
+        "ansible-playbook", "--syntax-check", ansible_deploy.ANSIBLE_INSTALL_PLAYBOOK,
+    ]
 
 
 def test_peer_address_and_record():

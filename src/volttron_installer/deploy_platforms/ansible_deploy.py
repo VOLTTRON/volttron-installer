@@ -21,6 +21,7 @@ from .platform_config import build_platform_config, write_private_config
 
 
 ANSIBLE_COLLECTION_URL = "git+https://github.com/riley206-pnnl/volttron-ansible.git,develop"
+ANSIBLE_INSTALL_PLAYBOOK = "volttron.deployment.install_sectioned_platform"
 ANSIBLE_SOURCE_AUTOMATIC = "Automatic"
 ANSIBLE_SOURCE_PATH = "Local Path"
 ANSIBLE_SOURCE_GIT = "Git Repository"
@@ -231,6 +232,18 @@ async def ensure_ansible_ready(
         ],
         timeout=600,
     )
+    try:
+        await _run_command(
+            [_find_executable("ansible-playbook") or "ansible-playbook",
+             "--syntax-check", ANSIBLE_INSTALL_PLAYBOOK],
+            timeout=60,
+        )
+    except AnsibleDeployError as exc:
+        raise AnsibleDeployError(
+            "The selected VOLTTRON Ansible collection does not provide a usable sectioned "
+            "platform installer. Select an updated volttron-ansible checkout or Git ref "
+            "in Advanced Settings.\n" + str(exc)
+        ) from exc
 
 
 def _write_yaml(path: Path, data: Any) -> None:
@@ -344,19 +357,18 @@ def _platform_config(
     sections = build_platform_config(
         instance_name, web_enabled=web_enabled, web_bind_address=effective_bind, web_secret=web_secret,
     )
-    config = {**sections["volttron"], "messagebus": "zmq", "web-enabled": web_enabled}
+    sections["volttron"]["messagebus"] = "zmq"
+    web_setup: dict[str, Any] = {"enabled": web_enabled}
     if web_enabled:
-        # The collection expects a flat mapping and places these keys in [web].
-        config.update(sections["web"])
-        config.update({
-            "web-admin-user": web_admin_user,
-            "web-admin-password": web_admin_password,
-            "web-admin-groups": ["admin", "vui"],
+        web_setup.update({
+            "admin-user": web_admin_user,
+            "admin-password": web_admin_password,
+            "admin-groups": ["admin", "vui"],
         })
         if web_ssl_cert and web_ssl_key:
-            config["web-ssl-cert"] = web_ssl_cert
-            config["web-ssl-key"] = web_ssl_key
-    return {"config": config, "agents": {}}
+            sections["web"]["web-ssl-cert"] = web_ssl_cert
+            sections["web"]["web-ssl-key"] = web_ssl_key
+    return {"config": sections, "web_setup": web_setup, "agents": {}}
 
 
 def prepare_ansible_files(
@@ -762,7 +774,7 @@ async def deploy_with_ansible(
 
     await _run_playbook(
         inventory_path,
-        "volttron.deployment.install_platform",
+        ANSIBLE_INSTALL_PLAYBOOK,
         host_alias,
         become_password=become_password,
         local_sudo_askpass=is_local and bool(become_password),

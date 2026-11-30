@@ -90,11 +90,15 @@ When HTTPS is enabled, the interface is available at `https://localhost:8080`. B
 
 ## Ansible Deployments
 
-New platform deployments use the modular `volttron.deployment` Ansible collection. When a sibling `../volttron-ansible` checkout is present, the installer uses that local collection so local development changes are picked up. Otherwise it falls back to the `develop` branch:
+New platform deployments require a `volttron.deployment` Ansible collection that accepts
+sectioned host YAML and provides the `install_sectioned_platform` playbook. The installer
+prefers a sibling `../volttron-ansible` checkout and otherwise tries the fork's `develop`
+branch. If that branch doesn't yet include sectioned config support, select an updated
+checkout or Git ref in **Advanced Settings**.
 
-```bash
-ansible-galaxy collection install -f git+https://github.com/riley206-pnnl/volttron-ansible.git,develop
-```
+Fresh standalone installs write neither a `[federation]` section nor legacy federation
+flags. The Ansible role writes individual INI options; it does not migrate an existing
+platform's federation configuration. Use a fresh VOLTTRON_HOME for new deployments.
 
 The target host must have Python 3.10+, `python3-venv`, pip, git, and systemd available. The Ansible flow:
 
