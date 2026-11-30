@@ -764,7 +764,7 @@ async def _call_vui_logs(instance: dict, path: str, params: dict | None = None) 
             _vui_log_tokens[token_key] = token
 
         # Discover the platform's true internal core name dynamically
-        # to prevent 404 Not Found errors when the installer's custom database 
+        # to prevent 404 Not Found errors when the installer's custom database
         # instance name differs from the actual VOLTTRON core instance-name.
         try:
             p_resp = await client.get(

@@ -108,15 +108,15 @@ def render(copy_from: str | None = None):
         is_local_install = install_target_toggle.value == 'Local'
         install_target = 'local' if is_local_install else 'remote'
         ui.notify(f'Starting {install_target} installation...', type='info')
-        
+
         with ui.dialog() as dialog, ui.card().classes('p-8 items-center gap-4'):
             ui.label('Deploying Platform').classes('text-xl font-bold')
             ui.spinner(size='lg')
             status_label = ui.label('Initializing...')
         dialog.open()
-        
+
         from volttron_installer.deploy_platforms.port_allocator import allocate_remote_web_bind_address, allocate_web_bind_address
-        
+
         try:
             if any(
                 record.get('deployment_method') == 'adopted' and record.get('name') == instance_name_input.value
@@ -264,7 +264,7 @@ def render(copy_from: str | None = None):
                         extra_packages.append(f"git+https://github.com/{tree_pkg_input.value}")
                     else:
                         extra_packages.append('volttron-lib-tree')
-                        
+
                     if web_pkg_input.value:
                         extra_packages.append(f"git+https://github.com/{web_pkg_input.value}")
 
@@ -296,9 +296,9 @@ def render(copy_from: str | None = None):
                 host_key_pin=host_key_pin,
             )
             web_creds = ansible_result.web_credentials
-            
+
             dialog.close()
-            
+
             instance_data = {
                 'name': instance_name_input.value,
                 'type': type_toggle.value,
@@ -337,9 +337,9 @@ def render(copy_from: str | None = None):
             instance_data.update(web_creds)
             if ansible_result.public_credential:
                 instance_data['public_credential'] = ansible_result.public_credential
-            
+
             db.save_instance(instance_data)
-            
+
             if ansible_result.identity_warning:
                 ui.notify(ansible_result.identity_warning, type='warning')
             else:
@@ -360,20 +360,20 @@ def render(copy_from: str | None = None):
                 theme_btn = ui.button(on_click=dark.toggle).props('flat round')
                 theme_btn.bind_icon_from(dark, 'value', backward=lambda v: 'light_mode' if v else 'dark_mode')
                 ui.button('Help', icon='help_outline').props('flat color="gray"')
-        
+
         # Main Form Container
         with ui.column().classes('w-full max-w-4xl gap-8'):
-            
+
             # Connection Section
             with ui.card().classes('w-full p-8'):
                 with ui.row().classes('items-center gap-3 mb-6'):
                     ui.icon('lan', size='md', color='primary')
                     ui.label('Connection').classes('text-2xl font-semibold')
-                
+
                 with ui.column().classes('w-full gap-5'):
                     with ui.column().classes('w-full gap-2'):
                         ui.label('Install Target').classes('text-grey-6 text-sm font-medium')
-                        
+
                         def handle_install_target_change(e):
                             try:
                                 if e.value == 'Remote':
@@ -384,9 +384,9 @@ def render(copy_from: str | None = None):
                                         web_bind_address_input.value = 'http://127.0.0.1:8443'
                             except NameError:
                                 pass
-                                
+
                         install_target_toggle = ui.toggle(['Local', 'Remote'], value='Local' if defaults['is_local'] else 'Remote', on_change=handle_install_target_change).props('unelevated no-caps spread toggle-color="primary" text-color="grey-7"').classes('w-full')
-                    
+
                     with ui.row().classes('w-full gap-4').bind_visibility_from(install_target_toggle, 'value', backward=lambda v: v == 'Remote'):
                         host_input = ui.input('Host', value=defaults['host']).props('outlined rounded color="primary"').classes('flex-grow')
                         username_input = ui.input('Username', value=defaults['ssh_username']).props('outlined rounded color="primary"').classes('flex-grow')
@@ -408,7 +408,7 @@ def render(copy_from: str | None = None):
                                     language='bash',
                                 ).classes('w-full')
                                 ui.label('After the test SSH command works, use ~/.ssh/volttron_installer as the private key path above.').classes('text-grey-6 text-sm')
-                    
+
                     with ui.expansion('Advanced Settings', icon='settings').classes('w-full').props('header-class="text-muted"'):
                          with ui.column().classes('w-full gap-4 p-4'):
                             with ui.row().classes('w-full gap-4'):
@@ -432,13 +432,13 @@ def render(copy_from: str | None = None):
                             sudo_password_input = ui.input('Sudo Password', password=True, password_toggle_button=True).props('outlined dense color="primary" autocomplete="current-password"').classes('w-full')
                             ui.label('Optional. Used for local system package/service setup, or when remote sudo uses a different password than SSH. This is not saved.').classes('text-grey-6 text-sm')
                             ignore_host_keys_checkbox = ui.checkbox('Ignore Host Keys (lab only; skips public-key capture)', value=defaults['ssh_ignore_host_keys']).props('color="primary"')
- 
+
             # Instance Configuration Section
             with ui.card().classes('w-full p-8'):
                 with ui.row().classes('items-center gap-3 mb-6'):
                     ui.icon('tune', size='md', color='secondary')
                     ui.label('Instance Configuration').classes('text-2xl font-semibold')
-                
+
                 with ui.column().classes('w-full gap-6'):
                     def update_paths(e):
                         volttron_home_input.value = f'~/.{e.value}'
@@ -448,18 +448,18 @@ def render(copy_from: str | None = None):
                         if e.value == 'Monolithic':
                             ui.notify('Monolithic deployments are not implemented yet.', type='warning')
                             type_toggle.value = 'Modular'
-                        
+
                     instance_name_input = ui.input('Instance Name', value=default_name, on_change=update_paths).props('outlined rounded color="primary"').classes('w-full')
-                    
+
                     with ui.column().classes('w-full gap-2'):
                         ui.label('VOLTTRON Type').classes('text-grey-6 text-sm font-medium')
                         type_toggle = ui.toggle(['Modular', 'Monolithic'], value=defaults['type'], on_change=handle_type_change).props('unelevated no-caps spread toggle-color="primary" text-color="grey-7"').classes('w-full')
                         ui.label('Modular: Agents are pip packages (recommended). Monolithic: Bundled all-in-one.').classes('text-grey-6 text-sm')
-                    
+
                     with ui.column().classes('w-full gap-2'):
                         ui.label('Package Source').classes('text-grey-6 text-sm font-medium')
                         package_source = ui.toggle(['Automatic', 'Manual'], value=defaults['package_source']).props('unelevated no-caps spread toggle-color="primary" text-color="grey-7"').classes('w-full')
-                        
+
                         with ui.column().classes('w-full gap-4 p-4 border rounded-lg mt-2').bind_visibility_from(package_source, 'value', backward=lambda v: v == 'Manual'):
                             ui.label('Manual Package Overrides').classes('font-semibold text-sm')
                             core_pkg_input = ui.input('Core Package', value=defaults['manual_core_package'], placeholder='eclipse-volttron/volttron-core@main').props('outlined dense color="primary"').classes('w-full')
@@ -467,15 +467,15 @@ def render(copy_from: str | None = None):
                             zmq_pkg_input = ui.input('ZMQ Package', value=defaults['manual_zmq_package'], placeholder='eclipse-volttron/volttron-lib-zmq@main').props('outlined dense color="primary"').classes('w-full')
                             tree_pkg_input = ui.input('Tree Package', value=defaults['manual_tree_package'], placeholder='eclipse-volttron/volttron-lib-tree@main').props('outlined dense color="primary"').classes('w-full')
                             web_pkg_input = ui.input('Web Package', value=defaults['manual_web_package'], placeholder='eclipse-volttron/volttron-lib-web@main').props('outlined dense color="primary"').classes('w-full')
-                    
+
                     vip_input = ui.input('VIP Address', value=defaults['vip']).props('outlined rounded color="primary"').classes('w-full')
-                    
+
                     with ui.row().classes('w-full justify-between items-center p-4 rounded-xl border'):
                         with ui.column().classes('gap-1'):
                             ui.label('Web Interface').classes('font-semibold')
                             ui.label('Browser-based platform management and monitoring').classes('text-grey-6 text-sm')
                         web_interface_toggle = ui.switch(value=defaults['web_enabled']).props('color="primary"')
-                    
+
                     initial_bind = defaults['web_bind_address']
                     if not defaults['is_local'] and initial_bind == 'http://127.0.0.1:8443':
                         initial_bind = 'http://0.0.0.0:8443'
@@ -502,7 +502,7 @@ def render(copy_from: str | None = None):
                     ui.icon('smart_toy', size='md', color='accent')
                     ui.label('Pre-Deployment Agents').classes('text-2xl font-semibold')
                 ui.label('Select agents to install during deployment.').classes('text-grey-6 mb-6')
-                
+
                 with ui.row().classes('w-full gap-8'):
                     with ui.column().classes('flex-1 gap-3'):
                         ui.label('Available').classes('font-semibold border-b pb-2 w-full')
@@ -510,16 +510,16 @@ def render(copy_from: str | None = None):
                             with ui.row().classes('w-full justify-between items-center p-3 rounded-lg border'):
                                 ui.label(agent)
                                 ui.button(icon='add').props('flat round dense color="primary"')
-                                
+
                     ui.separator().props('vertical')
-                    
+
                     with ui.column().classes('flex-1 gap-3'):
                         ui.label('Selected').classes('font-semibold border-b pb-2 w-full')
                         with ui.row().classes('w-full justify-center p-6 border border-dashed border-gray-700 rounded-lg'):
                             ui.label('No agents selected').classes('text-grey-6 italic')
- 
+
             # Action Buttons
             with ui.row().classes('w-full justify-end gap-4 mt-4'):
                 ui.button('Cancel', on_click=lambda: ui.navigate.to('/')).props('outline rounded size="lg"')
-                
+
                 ui.button('Save & Deploy', on_click=perform_install).props('color="positive" rounded size="lg" icon="rocket_launch"')

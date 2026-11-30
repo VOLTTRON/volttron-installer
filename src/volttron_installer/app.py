@@ -115,6 +115,3 @@ def manage_page(instance_name: str):
 def bacnet_scan_page():
     ui.add_head_html(PAGE_HEAD)
     bacnet_scan_ui.render()
-
-
-

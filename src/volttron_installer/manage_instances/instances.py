@@ -244,14 +244,14 @@ def render():
         cards_btn.props('color="primary"' if mode == 'cards' else 'color="grey"')
         list_btn.props('color="primary"' if mode == 'list' else 'color="grey"')
         render_instances.refresh()
-    
+
     with ui.column().classes('w-full items-center min-h-screen py-10 px-4'):
         # Header
         with ui.row().classes('w-full max-w-5xl justify-between items-center mb-8'):
             with ui.row().classes('items-center gap-4'):
                 back_btn = ui.button(icon='arrow_back', on_click=lambda: ui.navigate.to('/')).props('flat round')
                 ui.label('Instances').classes('text-4xl font-bold')
-            
+
             with ui.row().classes('items-center gap-3'):
                 with ui.button_group().props('outline rounded'):
                     cards_btn = ui.button(icon='grid_view', on_click=lambda: change_view_to('cards')).props(
@@ -266,7 +266,7 @@ def render():
                 theme_btn.bind_icon_from(dark, 'value', backward=lambda v: 'light_mode' if v else 'dark_mode')
                 ui.button('Import Existing', icon='input', on_click=lambda: ui.navigate.to('/instances/import')).props('outline color="primary" rounded')
                 ui.button('Deploy New Platform', icon='add', on_click=lambda: ui.navigate.to('/deploy')).props('color="primary" rounded')
-            
+
         if not instances:
             with ui.column().classes('w-full max-w-5xl items-center justify-center gap-4 py-20 border border-dashed rounded-2xl'):
                 ui.icon('inbox', size='xl', color='gray')

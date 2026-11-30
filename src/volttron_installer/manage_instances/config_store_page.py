@@ -374,7 +374,7 @@ def render(instance_name: str, agent_identity: str):
                     )
                     ui.separator()
                     ui.label('Templates').classes('font-bold')
-                    
+
                     def apply_template(template_name):
                         nonlocal selected_config, is_dirty
                         if not template_name:
@@ -432,7 +432,7 @@ def render(instance_name: str, agent_identity: str):
 
                     ui.button('Load Installed Package Templates', icon='refresh', on_click=load_package_templates).props('flat dense').classes('w-full')
                     ui.timer(0, load_package_templates, once=True)
-                    
+
                     ui.separator()
                     ui.label('Stored Configs').classes('font-bold')
                     config_names_container = ui.column().classes('w-full gap-0.5 max-h-[320px] overflow-y-auto')
@@ -447,7 +447,7 @@ def render(instance_name: str, agent_identity: str):
                         ui.label('No Configuration Selected').classes('text-2xl font-bold text-grey-7 dark:text-grey-3')
                         ui.label('Choose an existing file from the sidebar, insert a template, or create a brand new file to begin editing.').classes('text-sm text-grey-6 max-w-md mb-4')
                         ui.button('Create Blank Configuration', icon='add', on_click=clear_editor).props('color="primary" rounded unelevated')
-                    
+
                     # 2. Editor Panel (Hidden by default)
                     with ui.column().classes('w-full h-full flex-grow gap-3') as editor_panel:
                         editor_panel.set_visibility(False)

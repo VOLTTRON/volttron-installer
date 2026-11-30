@@ -9,6 +9,11 @@ Eclipse VOLTTRON™ (VOLTTRON/volttron) is an open source platform for distribut
 
 ## Installation
 
+This is the NiceGUI installer, which replaces the legacy Reflex app on this branch.
+The old Reflex installer inventory is not migrated automatically. Keep a copy of it
+when switching installers. To register a running modular ZeroMQ platform without
+redeploying it, use **Import Existing Platform**.
+
 It is recommended to use a virtual environment for installing this application.
 
 ```shell
@@ -16,13 +21,14 @@ python -m venv env
 source env/bin/activate
 ```
 
-Install the package and its dependencies (BACnet stack is pulled from GitHub forks until published to PyPI):
+From a checkout of the NiceGUI installer, install the package and its dependencies
+(the BACnet stack is pulled from GitHub forks until published to PyPI):
 
 ```bash
-pip install "git+https://github.com/eclipse-volttron/volttron-installer.git@main"
+pip install .
 ```
 
-Or, for local development from a cloned repo:
+Or install in editable mode for local development:
 
 ```bash
 pip install -e .

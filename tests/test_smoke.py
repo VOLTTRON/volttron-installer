@@ -127,6 +127,3 @@ def test_ansible_log_path_uses_target_home_for_remote_deployments():
 
     local_vars = _inventory_host_vars(is_local=True, **common)
     assert local_vars['volttron_log_file'].endswith('/.volttron-test/volttron.log')
-
-
-

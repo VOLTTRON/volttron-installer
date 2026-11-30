@@ -21,7 +21,7 @@ def render(instance_name: str):
     dark = dark_mode_control()
     instances = db.get_instances()
     instance = next((i for i in instances if i.get('name') == instance_name), None)
-    
+
     if not instance:
         with ui.column().classes('w-full items-center py-20'):
             ui.label(f'Instance "{instance_name}" not found').classes('text-red-500 text-2xl font-bold mb-4')
@@ -488,7 +488,7 @@ def render(instance_name: str):
                     back_btn = ui.button(icon='arrow_back', on_click=lambda: ui.navigate.to('/instances')).props('flat round')
 
                     ui.label(instance_name).classes('text-3xl font-bold')
-                
+
                 with ui.row().classes('items-center gap-3'):
                     status_badge = ui.badge('Checking Status...', color='gray').classes('text-sm px-3 py-2')
                     ui.button(
@@ -505,11 +505,11 @@ def render(instance_name: str):
                     ).props('flat round color="primary"').tooltip('Copy platform')
                     theme_btn = ui.button(on_click=dark.toggle).props('flat round')
                     theme_btn.bind_icon_from(dark, 'value', backward=lambda v: 'light_mode' if v else 'dark_mode')
-                
+
             async def check_status():
                 from volttron_installer.manage_instances.status_check import check_volttron_rest_status, is_port_bound
                 import re
-                
+
                 rest_result = await check_volttron_rest_status(instance)
                 if rest_result['status'] == 'running':
                     set_platform_status('VOLTTRON Running', 'positive', 'running')
@@ -524,7 +524,7 @@ def render(instance_name: str):
                 # Fallback for instances that do not have the web API configured yet.
                 vip_address = instance.get('vip', '')
                 is_running = False
-                
+
                 if vip_address:
                     match = re.match(r"^tcp://([^:]+):(\d+)$", vip_address)
                     if match:
@@ -537,12 +537,12 @@ def render(instance_name: str):
                     set_platform_status('VOLTTRON Running (VIP Only)', 'warning', 'running')
                 else:
                     set_platform_status('VOLTTRON Status Unknown', 'gray', 'unknown')
-                    
+
             # Check immediately and then every 5 seconds
             ui.timer(0.1, check_status, once=True)
             if instance.get('is_local', True):
                 ui.timer(5.0, check_status)
-            
+
             async def handle_start():
                 from volttron_installer.manage_instances.start_platform import start_platform_command
                 ui.notify(f'Starting {instance_name}...', type='info')
@@ -692,12 +692,12 @@ def render(instance_name: str):
                     with ui.row().classes('items-center gap-2'):
                         ui.icon('smart_toy', size='sm', color='accent')
                         ui.label('Installed Agents').classes('text-xl font-bold')
-                    
+
                     install_agent_button = ui.button('Install Agent', icon='add', on_click=lambda: install_dialog.open()).props('outline color="primary"')
                     install_agent_button.disable()
-                
+
                 ui.separator()
-                
+
                 agents_container = ui.column().classes('w-full gap-0')
                 ui.timer(0.2, refresh_agents, once=True)
                 if instance.get('is_local', True):

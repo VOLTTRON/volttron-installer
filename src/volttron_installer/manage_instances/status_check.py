@@ -12,7 +12,7 @@ for logger_name in ("httpcore", "httpx"):
 
 def is_port_bound(host: str, port: int) -> bool:
     """
-    Checks if a TCP port is bound and listening. 
+    Checks if a TCP port is bound and listening.
     Useful for checking VOLTTRON VIP connections when the web server isn't enabled.
     """
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -86,9 +86,9 @@ async def check_platform_web_status(web_address: str) -> dict:
     """
     if not web_address:
         return {"status": "offline", "message": "No web address configured"}
-        
+
     discovery_url = web_address.rstrip('/') + "/index.html"
-    
+
     # We use verify=False because the installer uses self-signed certs by default
     async with httpx.AsyncClient(verify=False, timeout=3.0) as client:
         try:

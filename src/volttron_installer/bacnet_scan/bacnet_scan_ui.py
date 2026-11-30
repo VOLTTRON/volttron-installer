@@ -28,7 +28,7 @@ class BacnetScanState:
         self.is_scanning = False
         self.scan_task = None
         self.is_discovering = False
-        
+
         # Object browser state
         self.selected_device = None
         self.objects = []
@@ -101,13 +101,13 @@ async def scan_subnet():
     if not state.subnet_to_scan:
         ui.notify("Please specify a subnet to scan", type='warning')
         return
-        
+
     state.is_scanning = True
     state.discovered_devices = []
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.post(
-                f"{PROXY_URL}/bacnet/scan_subnet", 
+                f"{PROXY_URL}/bacnet/scan_subnet",
                 data={"subnet": state.subnet_to_scan},
                 timeout=300.0
             )
@@ -179,7 +179,7 @@ def render_devices():
         with ui.row().classes('items-center justify-between w-full mb-4'):
             ui.label('Discovered Devices').classes('text-xl font-semibold')
             ui.badge(f"{len(state.discovered_devices)} Found", color='primary').classes('text-sm')
-        
+
         if not state.discovered_devices:
             with ui.column().classes('w-full h-full flex-grow items-center justify-center gap-2 opacity-50'):
                 ui.icon('device_hub', size='4rem', color='gray')
@@ -193,7 +193,7 @@ def render_devices():
                 {'name': 'vendor', 'label': 'Vendor ID', 'field': 'vendorID', 'sortable': True, 'align': 'center'},
                 {'name': 'actions', 'label': 'Actions', 'field': 'actions', 'align': 'center'}
             ]
-            
+
             rows = []
             for dev in state.discovered_devices:
                 dev_id = dev.get('deviceIdentifier', '')
@@ -203,10 +203,10 @@ def render_devices():
                     'address': dev.get('address', ''),
                     'vendorID': dev.get('vendorID', '')
                 })
-                
+
             table = ui.table(columns=columns, rows=rows, row_key='deviceIdentifier').classes('w-full').props('flat bordered')
 
-            
+
             table.add_slot('body-cell-actions', '''
                 <q-td :props="props">
                     <q-btn size="sm" color="accent" label="View Objects" @click="$parent.$emit('view_objects', props.row)" />
@@ -241,7 +241,7 @@ async def fetch_device_objects(device_address, device_id, page=1):
                     results = data.get("results", {}) or {}
                     pagination = data.get("pagination", {}) or {}
                     state.objects_total_pages = pagination.get("total_pages", 1)
-                    
+
                     state.objects = []
                     for obj_id, props in results.items():
                         obj_type = "unknown"
@@ -250,7 +250,7 @@ async def fetch_device_objects(device_address, device_id, page=1):
                             obj_type, obj_index = obj_id.split(":", 1)
                         elif "," in obj_id:
                             obj_type, obj_index = obj_id.split(",", 1)
-                            
+
                         state.objects.append({
                             "object_id": obj_id,
                             "object_type": obj_type,
@@ -461,11 +461,11 @@ def generate_and_download_csv(selected_rows, device_instance):
     if not selected_rows:
         ui.notify("Please select at least one point to generate driver", type='warning')
         return
-        
+
     csv_lines = [
         "Reference Point Name,Volttron Point Name,Units,Units Details,BACnet Object Type,Property,Writable,Index,Write Priority,Description"
     ]
-    
+
     for row in selected_rows:
         ref_name = clean_point_name(row['name'])
         vt_name = ref_name
@@ -473,16 +473,16 @@ def generate_and_download_csv(selected_rows, device_instance):
         obj_type = row['object_type']
         obj_index = row['index']
         desc = row['description'] or 'No description'
-        
+
         # Rule-based write capability
         writable = "TRUE" if "output" in obj_type.lower() or "value" in obj_type.lower() else "FALSE"
-        
+
         line = f"{ref_name},{vt_name},{units},{units},{obj_type},presentValue,{writable},{obj_index},16,{desc}"
         csv_lines.append(line)
-        
+
     csv_content = "\n".join(csv_lines)
     filename = f"volttron_driver_{device_instance}.csv"
-    
+
     # Trigger client-side browser download
     ui.run_javascript(f'''
         var blob = new Blob([{repr(csv_content)}], {{type: 'text/csv;charset=utf-8;'}});
@@ -509,7 +509,7 @@ async def open_object_browser(row):
 def render_dialog_content():
     if not state.selected_device:
         return
-        
+
     dev_id = state.selected_device.get('deviceIdentifier', '')
     dev_name = state.selected_device.get('object_name') or dev_id or 'Unknown'
     dev_addr = state.selected_device.get('address', '')
@@ -520,10 +520,10 @@ def render_dialog_content():
             with ui.column():
                 ui.label(f"Browse Objects: {dev_name}").classes('text-2xl font-bold')
                 ui.label(f"ID: {dev_id} | Address: {dev_addr}").classes('text-grey-6 text-sm')
-            
+
             close_icon_btn = ui.button(icon='close', on_click=object_dialog.close).props('flat round')
 
-            
+
         if state.objects_loading:
             with ui.column().classes('w-full py-20 items-center justify-center gap-4'):
                 ui.spinner('gears', size='4rem', color='accent')
@@ -543,10 +543,10 @@ def render_dialog_content():
                     {'name': 'units', 'label': 'Units', 'field': 'units', 'align': 'left'},
                     {'name': 'description', 'label': 'Description', 'field': 'description', 'align': 'left'}
                 ]
-                
+
                 table = ui.table(columns=columns, rows=state.objects, selection='multiple', row_key='object_id').classes('w-full').props('flat bordered')
 
-                
+
                 # Bottom Actions Row
                 with ui.row().classes('w-full justify-between items-center mt-4 flex-nowrap'):
                     # Pagination Controls
@@ -556,7 +556,7 @@ def render_dialog_content():
                         ui.label(f"Page {state.objects_page} of {state.objects_total_pages}").classes('text-grey-6')
                         next_btn = ui.button(icon='chevron_right', on_click=lambda: fetch_device_objects(dev_addr, dev_id, state.objects_page + 1)).props('flat round').bind_enabled_from(state, 'objects_page', backward=lambda p: p < state.objects_total_pages)
 
-                    
+
                     # CSV Generation Button
                     with ui.row().classes('gap-2'):
                         ui.button('Download Driver Config Bundle', on_click=lambda: generate_and_download_config_bundle(state.selected_device)).props('color="primary" icon="archive"').tooltip('Downloads device config and registry CSV for all discovered objects')
@@ -566,9 +566,9 @@ def render_dialog_content():
 @ui.refreshable
 def render():
     global object_dialog, networks_container, devices_container
-    
+
     dark = dark_mode_control()
-    
+
     # BACnet Object Browser Dialog (Created once globally)
     with ui.dialog() as object_dialog:
         with ui.card().classes('w-full p-6 max-w-5xl'):
@@ -581,7 +581,7 @@ def render():
                 back_btn = ui.button(icon='arrow_back', on_click=lambda: ui.navigate.to('/')).props('flat round')
 
                 ui.label('BACnet Scan Tool').classes('text-4xl font-bold')
-                
+
             with ui.row().classes('items-center gap-3'):
                 if state.proxy_running:
                     ui.badge('Proxy Running', color='positive').classes('text-sm px-3 py-1')
@@ -593,18 +593,18 @@ def render():
         with ui.grid(columns='minmax(300px, 1fr) 2fr').classes('w-full max-w-6xl gap-6 items-start'):
             # Left Column (Controls)
             with ui.column().classes('w-full gap-6'):
-                
+
                 # Step 1: BACnet Proxy
                 with ui.card().classes('w-full p-6'):
                     with ui.row().classes('items-center gap-2 mb-4 flex-nowrap'):
                         ui.icon('router', size='sm', color='primary')
                         ui.label('Step 1: BACnet Proxy').classes('text-lg font-semibold')
-                    
+
                     ui.label('Start or stop the BACnet proxy service').classes('text-grey-6 text-sm mb-4')
-                    
+
                     ui.input('Local Device Address (Optional)', value=state.local_ip).bind_value_to(state, 'local_ip').props('outlined dense color="primary"').classes('w-full mb-1')
                     ui.label('Leave blank to auto-detect').classes('text-grey-6 text-sm mb-4')
-                    
+
                     with ui.row().classes('w-full gap-2 flex-nowrap'):
                         ui.button('Start Proxy', on_click=handle_toggle_proxy).props('color="primary"').classes('flex-grow').bind_visibility_from(state, 'proxy_running', value=False)
                         ui.button('Stop Proxy', on_click=handle_toggle_proxy).props('color="negative" outline').classes('flex-grow').bind_visibility_from(state, 'proxy_running')
@@ -615,18 +615,18 @@ def render():
                     with ui.row().classes('items-center gap-2 mb-4 flex-nowrap'):
                         ui.icon('network_check', size='sm', color='secondary')
                         ui.label('Step 2: Network Info (Optional)').classes('text-lg font-semibold')
-                    
+
                     ui.button('Discover Networks', on_click=handle_discover_networks).props('color="secondary" outline').classes('w-full mb-4').bind_visibility_from(state, 'is_discovering', backward=lambda d: not d)
                     ui.button('Discovering...', icon='sync').props('color="secondary" outline disable').classes('w-full mb-4').bind_visibility_from(state, 'is_discovering')
                     networks_container = ui.column().classes('w-full')
                     render_networks()
-                                
+
                 # Step 3: Scan for Devices
                 with ui.card().classes('w-full p-6'):
                     with ui.row().classes('items-center gap-2 mb-4 flex-nowrap'):
                         ui.icon('search', size='sm', color='accent')
                         ui.label('Step 3: Scan for Devices').classes('text-lg font-semibold')
-                    
+
                     ui.input('Subnet Range (CIDR)', value=state.subnet_to_scan).bind_value_to(state, 'subnet_to_scan').props('outlined dense color="primary"').classes('w-full mb-4')
                     with ui.column().classes('w-full gap-2').bind_visibility_from(state, 'is_scanning'):
                         with ui.row().classes('items-center justify-center gap-2 w-full'):

@@ -20,11 +20,11 @@ async def configure_volttron(
     """
     expanded_venv = os.path.expanduser(venv_path)
     expanded_home = os.path.expanduser(volttron_home)
-    
+
     os.makedirs(expanded_home, exist_ok=True)
-    
+
     config_path = os.path.join(expanded_home, 'config')
-    
+
     bind_address = web_bind_address
     web_secret = secrets.token_urlsafe(32) if web_enabled else ""
     config_content = render_ini(build_platform_config(
@@ -52,11 +52,11 @@ build-backend = "poetry.core.masonry.api"
 """
     with open(pyproject_path, 'w') as f:
         f.write(pyproject_content)
-        
+
     if web_enabled:
         username = "volttron-installer"
         password = secrets.token_urlsafe(16)
-        
+
         # We run a small script inside the venv to hash the password properly using passlib/argon2
         # which are installed as dependencies of volttron-lib-web.
         script = f"""
@@ -123,27 +123,27 @@ print("INSTALLER_WEB_USER_READY")
         temp_script = os.path.join(expanded_home, 'temp_setup_web_user.py')
         with open(temp_script, 'w') as f:
             f.write(script)
-            
+
         python_exec = os.path.join(expanded_venv, 'bin', 'python')
-        
+
         process = await asyncio.create_subprocess_exec(
             python_exec, temp_script,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
         )
         stdout, stderr = await process.communicate()
-        
+
         if process.returncode != 0:
             raise Exception(f"Failed to setup web user: {stderr.decode()}")
-            
+
         os.remove(temp_script)
-        
+
         web_creds = {
             "web_admin_user": username,
             "web_admin_pass": password,
             "web_bind_address": bind_address
         }
-    
+
     if public_credential:
         web_creds["expected_public_credential"] = public_credential
     return web_creds

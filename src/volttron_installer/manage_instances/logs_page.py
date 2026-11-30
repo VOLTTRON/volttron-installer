@@ -102,7 +102,7 @@ def render(instance_name: str) -> None:
 
     # Full viewport container with absolute layout
     with ui.column().classes('w-full h-full gap-0 p-0 m-0 overflow-hidden relative bg-slate-950'):
-        
+
         # Floating Header & Back Button Overlay (top-left)
         with ui.row().classes('fixed top-4 left-4 z-50 items-center gap-2 bg-slate-900/85 dark:bg-zinc-900/85 backdrop-blur-md px-3 py-1.5 rounded-full border border-slate-800 dark:border-zinc-800 shadow-lg'):
             ui.button(
@@ -242,7 +242,7 @@ def render(instance_name: str) -> None:
                 for i, line in enumerate(state['lines']):
                     escaped = html.escape(line)
                     level_class = _get_level_class(line)
-                    
+
                     # If this is the very last line, show a bright green "LATEST" indicator in the gutter
                     if i == total_lines - 1:
                         num_span = '<span class="text-emerald-400 dark:text-emerald-400 select-none inline-block w-12 text-right mr-4 font-bold font-mono text-[9px] tracking-wider uppercase">LATEST</span>'
@@ -253,7 +253,7 @@ def render(instance_name: str) -> None:
 
                     row_html = f'{num_span}<span class="{level_class}">{escaped}</span>'
                     ui.html(row_html, sanitize=False).classes(row_classes)
-            
+
             file_size_label.set_text(
                 f"retained: {len(state['lines'])} lines  "
                 f"/  size: {format_bytes(state['total_bytes'])}"
@@ -271,7 +271,7 @@ def render(instance_name: str) -> None:
                 # Scale requested byte size to line count (approx 256 bytes per line, capped at 1 MB)
                 request_bytes = min(1048576, max_lines * 256)
                 result = await agent_management.read_log_tail(instance, state['active_log_id'], max_lines, request_bytes)
-                
+
                 state['lines'] = result.get('lines', [])
                 state['total_bytes'] = result.get('total_bytes', 0)
                 state['end_offset'] = result.get('next_offset', state['total_bytes'])
@@ -294,7 +294,7 @@ def render(instance_name: str) -> None:
         async def poll_callback() -> None:
             if not live_switch.value or state['loading']:
                 return
-            
+
             try:
                 max_lines = int(lines_input.value or DEFAULT_LINES)
                 # Fetch new lines from current end_offset forward
@@ -335,7 +335,7 @@ def render(instance_name: str) -> None:
         # ---- Download Dialog with real-time Progress Bar ---------------------
         with ui.dialog() as download_dialog, ui.card().classes('w-96 gap-4 p-5'):
             ui.label('Download Log File').classes('text-lg font-bold text-neutral-800 dark:text-neutral-100')
-            
+
             # File selection
             file_select = ui.select(
                 label='Select File',
@@ -363,7 +363,7 @@ def render(instance_name: str) -> None:
                 if not files:
                     ui.notify('No log files available', type='warning')
                     return
-                
+
                 options = {}
                 for f in files:
                     fid = f.get('id', '')
@@ -382,7 +382,7 @@ def render(instance_name: str) -> None:
                 download_confirm_btn.enable()
                 download_all_btn.enable()
                 cancel_btn.enable()
-                
+
                 download_dialog.open()
             except Exception as e:
                 ui.notify(f'Failed to retrieve log files: {e}', type='negative')
@@ -409,7 +409,7 @@ def render(instance_name: str) -> None:
                 chunks = []
                 offset = 0
                 max_chunk_bytes = 512 * 1024  # 512 KB chunks for maximum speed
-                
+
                 progress_label.set_text(f"Starting download of {selected_file}...")
                 progress_bar.value = 0.0
 
@@ -418,24 +418,24 @@ def render(instance_name: str) -> None:
                     lines_chunk = result.get('lines', [])
                     next_offset = result.get('next_offset', offset)
                     file_total_bytes = result.get('total_bytes', total_size_bytes)
-                    
+
                     if not lines_chunk:
                         break
-                    
+
                     # Flatten chunk list back to bytes
                     chunk_text = '\n'.join(lines_chunk) + '\n'
                     chunks.append(chunk_text.encode('utf-8', errors='replace'))
-                    
+
                     offset = next_offset
                     # Update progress
                     limit_size = file_total_bytes or total_size_bytes or 1
                     pct = clamp_progress(offset / limit_size)
                     progress_bar.value = pct
                     progress_label.set_text(f"Downloaded {format_bytes(offset)} / {format_bytes(limit_size)} ({round(pct*100)}%)")
-                    
+
                     if next_offset >= file_total_bytes or next_offset <= offset:
                         break
-                
+
                 full_content = b''.join(chunks)
                 if not full_content:
                     ui.notify('Log is empty, nothing to download', type='warning')
