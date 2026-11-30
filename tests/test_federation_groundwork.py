@@ -249,6 +249,46 @@ def test_ansible_pin_requires_strict_checking(monkeypatch, tmp_path, deployment)
     assert runner.call_args.kwargs["env"]["ANSIBLE_HOST_KEY_CHECKING"] == "True"
 
 
+@pytest.mark.parametrize("ignore_host_keys", [False, True])
+def test_paramiko_preflight_uses_known_hosts_unless_explicitly_disabled(monkeypatch, ignore_host_keys):
+    import paramiko
+
+    client = Mock()
+    client.load_system_host_keys.side_effect = lambda: setattr(
+        client.connect, "side_effect", paramiko.BadHostKeyException("target", None, None),
+    )
+    monkeypatch.setattr(paramiko, "SSHClient", lambda: client)
+    credentials = ssh_remote.SSHCredentials("target", "operator", ignore_host_keys=ignore_host_keys)
+    if ignore_host_keys:
+        assert ssh_remote._connect(credentials) is client
+        client.load_system_host_keys.assert_not_called()
+        assert isinstance(client.set_missing_host_key_policy.call_args.args[0], paramiko.AutoAddPolicy)
+    else:
+        with pytest.raises(ssh_remote.SSHHostKeyError, match="changed"):
+            ssh_remote._connect(credentials)
+        client.load_system_host_keys.assert_called_once()
+        assert isinstance(client.set_missing_host_key_policy.call_args.args[0], paramiko.RejectPolicy)
+    client.connect.assert_called_once()
+
+
+def test_ansible_lab_opt_out_does_not_consult_or_update_known_hosts(deployment):
+    args = {
+        **deployment, "is_local": False, "host": "target", "username": "operator",
+        "ignore_host_keys": True, "http_proxy": "", "https_proxy": "",
+        "python_interpreter": "python3", "web_secret": "", "host_alias": "target",
+    }
+    args.pop("instance_name")
+    args.pop("extra_packages")
+    host = ansible_deploy._inventory_host_vars(**args)
+    options = host["ansible_ssh_common_args"]
+    for option in (
+        "StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null",
+        "GlobalKnownHostsFile=none", "KnownHostsCommand=none",
+        "UpdateHostKeys=no", "VerifyHostKeyDNS=no",
+    ):
+        assert f"-o {option}" in options
+
+
 def test_remote_config_stages_private_before_replacing(monkeypatch):
     client = MagicMock()
     sftp = client.open_sftp.return_value.__enter__.return_value

@@ -163,7 +163,7 @@ def _connect(creds: SSHCredentials):
         if pin.lookup_name != host_key_lookup_name(creds.host, creds.port):
             raise SSHHostKeyError("Verified SSH host key does not belong to this target.")
         client.get_host_keys().add(pin.lookup_name, pin.key.get_name(), pin.key)
-    else:
+    elif not creds.ignore_host_keys:
         client.load_system_host_keys()
     if creds.ignore_host_keys and creds.host_key_pin is None:
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())

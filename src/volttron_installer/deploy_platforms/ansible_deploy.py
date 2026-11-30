@@ -301,7 +301,11 @@ def _inventory_host_vars(
     # Do not reuse a multiplexed connection that may have been opened under a different trust policy.
     host_vars["ansible_ssh_args"] = "-o ControlMaster=no -o ControlPath=none"
     if ignore_host_keys:
-        host_vars["ansible_ssh_common_args"] = "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+        host_vars["ansible_ssh_common_args"] = (
+            "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
+            "-o GlobalKnownHostsFile=none -o KnownHostsCommand=none "
+            "-o UpdateHostKeys=no -o VerifyHostKeyDNS=no"
+        )
     elif known_hosts_path is not None:
         # Quote for OpenSSH's config parser as well as Ansible's argv parser.
         path = str(known_hosts_path).replace("%", "%%")
