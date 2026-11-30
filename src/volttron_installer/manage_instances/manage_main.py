@@ -742,6 +742,7 @@ def render(instance_name: str):
                     ui.label('Installed Libraries').classes('text-xl font-bold')
 
                 with ui.row().classes('items-center gap-2'):
+                    ui.link('Manage Drivers', f'/manage/{quote(instance_name, safe="")}/drivers')
                     refresh_lib_btn = ui.button(icon='refresh', on_click=refresh_libraries).props('flat round').tooltip('Refresh libraries')
 
                     install_library_button = ui.button('Install Library', icon='add', on_click=lambda: install_library_dialog.open()).props('outline color="primary"')

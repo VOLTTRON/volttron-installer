@@ -141,6 +141,14 @@ only if it matches. The private key stays on the platform. This does not enable 
 
 Remote management actions such as agent install, library install, log tail, and delete run over SSH. Remote instance pages do not continuously poll SSH-heavy panels; use the refresh buttons for current log, agent, and library data.
 
+### Manage driver devices
+
+On an installer-managed platform with the web API enabled, install the Platform Driver
+agent and any protocol libraries you need from **Installed Agents** and **Installed Libraries**.
+Open **Manage Drivers** to add or edit a device under `devices/<campus>/<building>/<unit>`.
+Reuse an existing CSV point registry or create one when saving the device. Removing a
+device leaves its registry in the config store, since other devices may share it.
+
 ### Import a running platform
 
 On **Instances**, select **Import Existing** to register a running modular ZeroMQ platform

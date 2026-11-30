@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import HTTPException, Query
 from nicegui import ui, app
 from volttron_installer import db
-from volttron_installer.manage_instances import adopt_page, adopt_platform
+from volttron_installer.manage_instances import adopt_page, adopt_platform, driver_page
 import volttron_installer.home as home
 import volttron_installer.deploy_platforms.deploy_platform_ui as deploy_platform
 import volttron_installer.manage_instances.instances as instances
@@ -93,6 +93,12 @@ def config_store(instance_name: str, agent_identity: str):
     _require_installer_managed(instance_name)
     ui.add_head_html(PAGE_HEAD)
     config_store_page.render(instance_name, agent_identity)
+
+@ui.page('/manage/{instance_name}/drivers')
+def drivers(instance_name: str):
+    _require_installer_managed(instance_name)
+    ui.add_head_html(PAGE_HEAD)
+    driver_page.render(instance_name)
 
 @ui.page('/manage/{instance_name}/historian')
 def historian_viewer(instance_name: str):
