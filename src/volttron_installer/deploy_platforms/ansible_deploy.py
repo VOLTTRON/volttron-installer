@@ -17,7 +17,7 @@ import yaml
 from volttron_installer import ssh_remote
 
 from . import bus_adapter
-from .platform_config import build_standalone_deploy_config, write_private_config
+from .platform_config import build_platform_config, write_private_config
 
 
 ANSIBLE_COLLECTION_URL = "git+https://github.com/riley206-pnnl/volttron-ansible.git,develop"
@@ -341,7 +341,7 @@ def _platform_config(
     effective_bind = (
         _with_https_scheme(web_bind_address) if (web_ssl_cert and web_ssl_key) else web_bind_address
     )
-    sections = build_standalone_deploy_config(
+    sections = build_platform_config(
         instance_name, web_enabled=web_enabled, web_bind_address=effective_bind, web_secret=web_secret,
     )
     config = {**sections["volttron"], "messagebus": "zmq", "web-enabled": web_enabled}

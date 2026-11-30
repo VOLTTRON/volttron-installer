@@ -5,7 +5,7 @@ import asyncio
 from pathlib import Path
 
 from .bus_adapter import provision_identity
-from .platform_config import build_standalone_deploy_config, render_ini, write_private_config
+from .platform_config import build_platform_config, render_ini, write_private_config
 
 async def configure_volttron(
     venv_path: str,
@@ -27,7 +27,7 @@ async def configure_volttron(
     
     bind_address = web_bind_address
     web_secret = secrets.token_urlsafe(32) if web_enabled else ""
-    config_content = render_ini(build_standalone_deploy_config(
+    config_content = render_ini(build_platform_config(
         instance_name, web_enabled=web_enabled, web_bind_address=bind_address, web_secret=web_secret,
     ))
     write_private_config(Path(config_path), config_content)

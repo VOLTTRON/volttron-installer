@@ -1,4 +1,4 @@
-"""Render platform config, with a compatibility path for current standalone installs."""
+"""Render sectioned platform config for both standalone installs and federation."""
 
 import configparser
 import io
@@ -56,21 +56,6 @@ def build_platform_config(
             "bind-web-address": web_bind_address,
             "web-secret-key": web_secret,
         }
-    return sections
-
-
-def build_standalone_deploy_config(
-    instance_name: str, *, web_enabled: bool, web_bind_address: str, web_secret: str,
-) -> dict[str, dict]:
-    """Keep today's deployment format until the new config is validated on supported targets."""
-    sections = build_platform_config(
-        instance_name, web_enabled=web_enabled, web_bind_address=web_bind_address,
-        web_secret=web_secret,
-    )
-    sections["volttron"].update({
-        "enable-federation": False,
-        "enable-federation-cache": True,
-    })
     return sections
 
 
