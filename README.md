@@ -10,6 +10,7 @@ Eclipse VOLTTRON™ (VOLTTRON/volttron) is an open source platform for distribut
 ## Installation
 
 This is the NiceGUI installer, which replaces the legacy Reflex app on this branch.
+It supports new deployments of modular VOLTTRON only.
 The old Reflex installer inventory is not migrated automatically. Keep a copy of it
 when switching installers. To register a running modular ZeroMQ platform without
 redeploying it, use **Import Existing Platform**.

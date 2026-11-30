@@ -11,10 +11,7 @@ _FEATURES = [
         'icon': 'rocket_launch',
         'icon_color': 'primary',
         'title': 'Deploy a Platform',
-        'description': (
-            'Install a new VOLTTRON instance locally or on a remote machine over SSH. '
-            'Supports both modular and monolithic configurations.'
-        ),
+        'description': 'Install a new modular VOLTTRON instance locally or on a remote machine over SSH.',
         'cta': 'Deploy Now',
         'route': '/deploy',
     },

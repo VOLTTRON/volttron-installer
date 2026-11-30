@@ -44,7 +44,6 @@ def _copy_defaults(copy_from: str | None) -> tuple[dict, dict | None]:
     source = next((instance for instance in instances if instance.get('name') == copy_from), None)
     defaults = {
         'name': default_name,
-        'type': 'Modular',
         'is_local': True,
         'host': '',
         'ssh_username': '',
@@ -73,7 +72,6 @@ def _copy_defaults(copy_from: str | None) -> tuple[dict, dict | None]:
         return defaults, None
 
     defaults.update({
-        'type': source.get('type') or 'Modular',
         'is_local': source.get('is_local', True),
         'host': '' if source.get('is_local', True) else source.get('host', ''),
         'ssh_username': source.get('ssh_username', ''),
@@ -301,7 +299,7 @@ def render(copy_from: str | None = None):
 
             instance_data = {
                 'name': instance_name_input.value,
-                'type': type_toggle.value,
+                'type': 'Modular',
                 'host': host,
                 'is_local': is_local_install,
                 'vip': vip_input.value,
@@ -444,17 +442,7 @@ def render(copy_from: str | None = None):
                         volttron_home_input.value = f'~/.{e.value}'
                         venv_input.value = f'~/.{e.value}.venv'
 
-                    def handle_type_change(e):
-                        if e.value == 'Monolithic':
-                            ui.notify('Monolithic deployments are not implemented yet.', type='warning')
-                            type_toggle.value = 'Modular'
-
                     instance_name_input = ui.input('Instance Name', value=default_name, on_change=update_paths).props('outlined rounded color="primary"').classes('w-full')
-
-                    with ui.column().classes('w-full gap-2'):
-                        ui.label('VOLTTRON Type').classes('text-grey-6 text-sm font-medium')
-                        type_toggle = ui.toggle(['Modular', 'Monolithic'], value=defaults['type'], on_change=handle_type_change).props('unelevated no-caps spread toggle-color="primary" text-color="grey-7"').classes('w-full')
-                        ui.label('Modular: Agents are pip packages (recommended). Monolithic: Bundled all-in-one.').classes('text-grey-6 text-sm')
 
                     with ui.column().classes('w-full gap-2'):
                         ui.label('Package Source').classes('text-grey-6 text-sm font-medium')
