@@ -96,9 +96,11 @@ prefers a sibling `../volttron-ansible` checkout for local development and other
 the pinned collection commit shown above, not the moving `develop` branch. To override
 either source, select a compatible checkout or Git ref in **Advanced Settings**.
 
-Fresh standalone installs write neither a `[federation]` section nor legacy federation
-flags. The Ansible role writes individual INI options; it does not migrate an existing
-platform's federation configuration. Use a fresh VOLTTRON_HOME for new deployments.
+For fresh standalone installs, the installer renders neither a `[federation]` section
+nor legacy federation flags. Older VOLTTRON runtimes can write their own legacy defaults
+back at startup; `enable-federation = False` still means federation is off. The Ansible
+role writes individual INI options; it does not migrate an existing platform's federation
+configuration. Use a fresh VOLTTRON_HOME for new deployments.
 
 The target host must have Python 3.10+, `python3-venv`, pip, git, and systemd available. The Ansible flow:
 
