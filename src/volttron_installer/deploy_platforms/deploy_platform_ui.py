@@ -118,6 +118,11 @@ def render(copy_from: str | None = None):
         from volttron_installer.deploy_platforms.port_allocator import allocate_remote_web_bind_address, allocate_web_bind_address
         
         try:
+            if any(
+                record.get('deployment_method') == 'adopted' and record.get('name') == instance_name_input.value
+                for record in db.get_instances()
+            ):
+                raise ValueError('An imported platform already uses this name. Choose another name.')
             ssh_instance = None
             host_key_pin = None
             if not is_local_install:

@@ -3,7 +3,7 @@ import asyncio
 from nicegui import ui, app
 from volttron_installer.dark import dark_mode_control
 import volttron_installer.db as db
-from volttron_installer.manage_instances import agent_management
+from volttron_installer.manage_instances import adopt_platform, agent_management
 from volttron_installer.manage_instances.status_check import check_volttron_rest_status
 from volttron_installer.manage_instances.start_platform import start_platform_command
 
@@ -46,6 +46,8 @@ def render():
         }.get(status, ('Unknown', 'gray'))
 
     async def refresh_instance_status(instance: dict):
+        if adopt_platform.is_adopted(instance):
+            return  # Imported targets are only queried on explicit request.
         instance_name = instance.get('name', '')
         try:
             result = await check_volttron_rest_status(instance)
@@ -99,6 +101,8 @@ def render():
         sudo_dialog.open()
 
     def render_instance_menu(instance: dict):
+        if adopt_platform.is_adopted(instance):
+            return
         instance_name = instance.get('name', '')
         is_local = instance.get('is_local', True)
         uses_systemd = instance.get('deployment_method') == 'ansible'
@@ -161,6 +165,8 @@ def render():
                 ui.menu_item('Delete', on_click=handle_delete)
 
     def render_status(instance: dict):
+        if adopt_platform.is_adopted(instance):
+            return ui.badge("Imported · read-only", color="gray")
         instance_name = instance.get('name', '')
         label, color = status_presentation(status_results.get(instance_name, {}))
         badge = ui.badge(label, color=color)
@@ -183,7 +189,7 @@ def render():
                     ui.label(instance.get('host', 'localhost') if not instance.get('is_local') else 'localhost')
                 with ui.row().classes('items-center gap-2'):
                     ui.icon('link', size='sm', color='gray')
-                    ui.label(instance.get('vip') or 'VIP address not recorded').classes('text-grey-6 text-sm')
+                    ui.label(instance.get('vip') or instance.get('external_address') or 'VIP address not recorded').classes('text-grey-6 text-sm')
                 with ui.row().classes('items-center gap-2'):
                     ui.icon('language', size='sm', color='gray')
                     ui.label(instance.get('web_bind_address') or 'Web interface disabled').classes('text-grey-6 text-sm')
@@ -258,6 +264,7 @@ def render():
                     list_btn.props('color="primary"' if view_mode == 'list' else 'color="grey"')
                 theme_btn = ui.button(on_click=dark.toggle).props('flat round')
                 theme_btn.bind_icon_from(dark, 'value', backward=lambda v: 'light_mode' if v else 'dark_mode')
+                ui.button('Import Existing', icon='input', on_click=lambda: ui.navigate.to('/instances/import')).props('outline color="primary" rounded')
                 ui.button('Deploy New Platform', icon='add', on_click=lambda: ui.navigate.to('/deploy')).props('color="primary" rounded')
             
         if not instances:

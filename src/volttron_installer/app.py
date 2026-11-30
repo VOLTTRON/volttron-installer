@@ -3,6 +3,8 @@ from pathlib import Path
 
 from fastapi import HTTPException, Query
 from nicegui import ui, app
+from volttron_installer import db
+from volttron_installer.manage_instances import adopt_page, adopt_platform
 import volttron_installer.home as home
 import volttron_installer.deploy_platforms.deploy_platform_ui as deploy_platform
 import volttron_installer.manage_instances.instances as instances
@@ -65,6 +67,7 @@ def deploy_page():
 
 @ui.page('/deploy/copy/{instance_name}')
 def copy_deploy_page(instance_name: str):
+    _require_installer_managed(instance_name)
     ui.add_head_html(PAGE_HEAD)
     deploy_platform.render(copy_from=instance_name)
 
@@ -73,18 +76,33 @@ def instances_page():
     ui.add_head_html(PAGE_HEAD)
     instances.render()
 
+@ui.page('/instances/import')
+def import_platform_page():
+    ui.add_head_html(PAGE_HEAD)
+    adopt_page.render()
+
+
+def _require_installer_managed(instance_name: str):
+    instance = next((i for i in db.get_instances() if i.get("name") == instance_name), None)
+    if instance is not None and adopt_platform.is_adopted(instance):
+        raise HTTPException(status_code=404, detail="Imported platforms are read-only.")
+
+
 @ui.page('/manage/{instance_name}/config-store/{agent_identity}')
 def config_store(instance_name: str, agent_identity: str):
+    _require_installer_managed(instance_name)
     ui.add_head_html(PAGE_HEAD)
     config_store_page.render(instance_name, agent_identity)
 
 @ui.page('/manage/{instance_name}/historian')
 def historian_viewer(instance_name: str):
+    _require_installer_managed(instance_name)
     ui.add_head_html(PAGE_HEAD)
     historian_viewer_page.show_page(instance_name)
 
 @ui.page('/manage/{instance_name}/logs')
 def logs(instance_name: str):
+    _require_installer_managed(instance_name)
     ui.add_head_html(PAGE_HEAD)
     logs_page.render(instance_name)
 

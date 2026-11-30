@@ -7,6 +7,7 @@ from urllib.parse import quote
 import volttron_installer.db as db
 from volttron_installer import ssh_remote
 from volttron_installer.manage_instances import agent_management
+from volttron_installer.manage_instances import adopt_page, adopt_platform
 
 DEFAULT_LIBRARY_NAMES = {
     'volttron-lib-auth',
@@ -26,6 +27,10 @@ def render(instance_name: str):
             ui.label(f'Instance "{instance_name}" not found').classes('text-red-500 text-2xl font-bold mb-4')
             back_btn = ui.button('Back to Instances', on_click=lambda: ui.navigate.to('/instances')).props('outline')
 
+        return
+
+    if adopt_platform.is_adopted(instance):
+        adopt_page.render_details(instance)
         return
 
     agents_container = None

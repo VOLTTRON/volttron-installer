@@ -124,6 +124,16 @@ only if it matches. The private key stays on the platform. This does not enable 
 
 Remote management actions such as agent install, library install, log tail, and delete run over SSH. Remote instance pages do not continuously poll SSH-heavy panels; use the refresh buttons for current log, agent, and library data.
 
+### Import a running platform
+
+On **Instances**, select **Import Existing** to register a running modular ZeroMQ platform
+without changing it. Provide its VOLTTRON_HOME and virtual environment; the config must
+declare an `instance-name`. A remote import requires a verified SSH host key and key-based
+access (there is no host-key bypass for imports). The installer saves the public key and
+selected non-secret config settings, not the raw config. Use **Check for changes** to compare
+the live values against the import. Imported records are read-only; **Forget import** removes
+only the installer record.
+
 ## Contributing to VOLTTRON
 
 Please see the [contributing.md](CONTRIBUTING.md) document before contributing to this repository.
