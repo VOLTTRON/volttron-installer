@@ -4,6 +4,9 @@ import shlex
 
 from volttron_installer import ssh_remote
 
+from .bus_adapter import provision_identity
+from .platform_config import build_platform_config, render_ini
+
 
 async def create_remote_venv(instance: dict, venv_path: str) -> str:
     expanded_path = await ssh_remote.expand_path(instance, venv_path)
@@ -42,25 +45,18 @@ async def configure_remote_volttron(
     expanded_home = await ssh_remote.expand_path(instance, volttron_home)
     await ssh_remote.run(instance, f"mkdir -p {shlex.quote(expanded_home)}", timeout=30)
 
-    web_config = ""
+    bind_address = web_bind_address
+    web_secret = secrets.token_urlsafe(32) if web_enabled else ""
+    config_content = render_ini(build_platform_config(
+        instance_name, web_enabled=web_enabled, web_bind_address=bind_address, web_secret=web_secret,
+    ))
+    await ssh_remote.write_private_text_atomic(instance, f"{expanded_home}/config", config_content)
+    public_credential = None
+    if not instance.get("ssh_ignore_host_keys"):
+        public_credential = await provision_identity({
+            **instance, "venv": expanded_venv, "volttron_home": expanded_home,
+        })
     web_creds = {}
-    if web_enabled:
-        web_secret = secrets.token_urlsafe(32)
-        web_config = f"""
-[web]
-bind-web-address = {web_bind_address}
-web-secret-key = {web_secret}
-"""
-
-    config_content = f"""[volttron]
-instance-name = {instance_name}
-auth-enabled = True
-server-messagebus-id = vip.server
-agent-monitor-frequency = 600
-enable-federation = False
-enable-federation-cache = True
-{web_config}"""
-    await ssh_remote.write_text(instance, f"{expanded_home}/config", config_content)
 
     pyproject_content = """[tool.poetry]
 name = "volttron-runtime"
@@ -154,4 +150,6 @@ print("INSTALLER_WEB_USER_READY")
             "web_listen_address": web_bind_address,
         }
 
+    if public_credential:
+        web_creds["expected_public_credential"] = public_credential
     return web_creds

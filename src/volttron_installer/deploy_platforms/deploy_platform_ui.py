@@ -119,6 +119,7 @@ def render(copy_from: str | None = None):
         
         try:
             ssh_instance = None
+            host_key_pin = None
             if not is_local_install:
                 if not (host_input.value or '').strip():
                     raise Exception('Remote host is required.')
@@ -136,6 +137,13 @@ def render(copy_from: str | None = None):
                     'ssh_ignore_host_keys': bool(ignore_host_keys_checkbox.value),
                     'is_local': False,
                 }
+                from volttron_installer import ssh_remote
+                if ssh_instance['ssh_ignore_host_keys']:
+                    ui.notify('SSH host verification disabled for this deployment.', type='warning')
+                else:
+                    status_label.set_text('Verifying SSH host identity...')
+                    host_key_pin = await ssh_remote.verify_host_key(ssh_instance)
+                    ssh_instance['ssh_host_key_pin'] = host_key_pin
                 password_instance = {
                     **ssh_instance,
                     'ssh_key_path': '',
@@ -145,10 +153,11 @@ def render(copy_from: str | None = None):
                     **ssh_instance,
                     'ssh_password': sudo_setup_password,
                 }
-                from volttron_installer import ssh_remote
                 status_label.set_text('Testing SSH key access...')
                 try:
                     await ssh_remote.test_connection(ssh_instance)
+                except ssh_remote.SSHHostKeyError:
+                    raise
                 except Exception:
                     if not temp_password:
                         raise Exception(
@@ -165,6 +174,8 @@ def render(copy_from: str | None = None):
                 status_label.set_text('Checking sudo access...')
                 try:
                     await ssh_remote.run(ssh_instance, 'sudo -n true', timeout=30)
+                except ssh_remote.SSHHostKeyError:
+                    raise
                 except Exception:
                     if not sudo_setup_password:
                         raise Exception(
@@ -277,6 +288,7 @@ def render(copy_from: str | None = None):
                 python_interpreter=python_path_input.value or 'auto',
                 ansible_source_type='Automatic',
                 ansible_source=ansible_source_input.value or '',
+                host_key_pin=host_key_pin,
             )
             web_creds = ansible_result.web_credentials
             
@@ -318,10 +330,15 @@ def render(copy_from: str | None = None):
                 })
             # Merge web credentials
             instance_data.update(web_creds)
+            if ansible_result.public_credential:
+                instance_data['public_credential'] = ansible_result.public_credential
             
             db.save_instance(instance_data)
             
-            ui.notify('Platform successfully installed!', type='positive')
+            if ansible_result.identity_warning:
+                ui.notify(ansible_result.identity_warning, type='warning')
+            else:
+                ui.notify('Platform successfully installed!', type='positive')
             ui.navigate.to('/instances')
         except Exception as e:
             dialog.close()
@@ -405,7 +422,7 @@ def render(copy_from: str | None = None):
                             ui.label('Leave blank to use the bundled/default Ansible collection. Enter a local path or Git URL to use a custom collection. Git URLs may include an Ansible ref after a comma.').classes('text-grey-6 text-sm')
                             sudo_password_input = ui.input('Sudo Password', password=True, password_toggle_button=True).props('outlined dense color="primary" autocomplete="current-password"').classes('w-full')
                             ui.label('Optional. Used for local system package/service setup, or when remote sudo uses a different password than SSH. This is not saved.').classes('text-grey-6 text-sm')
-                            ignore_host_keys_checkbox = ui.checkbox('Ignore Host Keys (StrictHostKeyChecking=no)', value=defaults['ssh_ignore_host_keys']).props('color="primary"')
+                            ignore_host_keys_checkbox = ui.checkbox('Ignore Host Keys (lab only; skips public-key capture)', value=defaults['ssh_ignore_host_keys']).props('color="primary"')
  
             # Instance Configuration Section
             with ui.card().classes('w-full p-8'):
@@ -470,12 +487,6 @@ def render(copy_from: str | None = None):
                                 ).classes('w-full')
                                 ui.label('Then enter the full paths to server.crt and server.key above. For production use a certificate signed by a trusted CA.').classes('text-grey-6 text-sm')
 
-                    with ui.row().classes('w-full justify-between items-center p-4 rounded-xl border'):
-                        with ui.column().classes('gap-1'):
-                            ui.label('Federation').classes('font-semibold')
-                            ui.label('Connect this platform to a multi-platform VOLTTRON federation').classes('text-grey-6 text-sm')
-                        ui.switch(value=False).props('color="primary"')
- 
             # Pre-Deployment Agents Section
             with ui.card().classes('w-full p-8'):
                 with ui.row().classes('items-center gap-3 mb-2'):

@@ -2,6 +2,10 @@ import os
 import json
 import secrets
 import asyncio
+from pathlib import Path
+
+from .bus_adapter import provision_identity
+from .platform_config import build_platform_config, render_ini, write_private_config
 
 async def configure_volttron(
     venv_path: str,
@@ -21,30 +25,17 @@ async def configure_volttron(
     
     config_path = os.path.join(expanded_home, 'config')
     
-    web_config = ""
+    bind_address = web_bind_address
+    web_secret = secrets.token_urlsafe(32) if web_enabled else ""
+    config_content = render_ini(build_platform_config(
+        instance_name, web_enabled=web_enabled, web_bind_address=bind_address, web_secret=web_secret,
+    ))
+    write_private_config(Path(config_path), config_content)
+    public_credential = await provision_identity({
+        "is_local": True, "venv": expanded_venv, "volttron_home": expanded_home,
+    })
     web_creds = {}
-    
-    if web_enabled:
-        web_secret = secrets.token_urlsafe(32)
-        bind_address = web_bind_address
-        web_config = f"""
-[web]
-bind-web-address = {bind_address}
-web-secret-key = {web_secret}
-"""
-    
-    config_content = f"""[volttron]
-instance-name = {instance_name}
-auth-enabled = True
-server-messagebus-id = vip.server
-agent-monitor-frequency = 600
-enable-federation = False
-enable-federation-cache = True
-{web_config}"""
 
-    with open(config_path, 'w') as f:
-        f.write(config_content)
-        
     pyproject_path = os.path.join(expanded_home, 'pyproject.toml')
     pyproject_content = """[tool.poetry]
 name = "volttron-runtime"
@@ -153,4 +144,6 @@ print("INSTALLER_WEB_USER_READY")
             "web_bind_address": bind_address
         }
     
+    if public_credential:
+        web_creds["expected_public_credential"] = public_credential
     return web_creds

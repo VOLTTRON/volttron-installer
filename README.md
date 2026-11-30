@@ -113,6 +113,15 @@ Generated inventory and config files are written under `ansible_deployments/` an
 
 On the New Platform screen, turn off **Install Locally?** and enter the remote host, SSH username, and port. Remote deployments use SSH key authentication. Create a key on the installer host, add the public key to the remote user's `~/.ssh/authorized_keys`, and enter the private key path in the installer.
 
+Before deploying remotely, verify the server's SSH host-key fingerprint through a trusted
+source and add its verified key to the installer account's `~/.ssh/known_hosts`. An unknown
+or changed host key stops the deployment. The **Ignore Host Keys** setting is intended only
+for disposable lab installs; a deployment using it does not save a VOLTTRON public key.
+
+On verified deployments, the installer prepares the VOLTTRON platform's ZeroMQ identity on
+the target. After startup it checks the public key with `vctl auth servercred` and saves it
+only if it matches. The private key stays on the platform. This does not enable federation.
+
 Remote management actions such as agent install, library install, log tail, and delete run over SSH. Remote instance pages do not continuously poll SSH-heavy panels; use the refresh buttons for current log, agent, and library data.
 
 ## Contributing to VOLTTRON

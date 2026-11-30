@@ -3,6 +3,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import sys
 import tempfile
@@ -12,6 +13,11 @@ from typing import Any
 from urllib.parse import urlparse, urlunparse
 
 import yaml
+
+from volttron_installer import ssh_remote
+
+from . import bus_adapter
+from .platform_config import build_platform_config, write_private_config
 
 
 ANSIBLE_COLLECTION_URL = "git+https://github.com/riley206-pnnl/volttron-ansible.git,develop"
@@ -36,6 +42,8 @@ class AnsibleDeploymentResult:
     config_root: Path
     host_alias: str
     web_credentials: dict[str, str]
+    public_credential: str | None = None
+    identity_warning: str | None = None
 
 
 class AnsibleDeployError(Exception):
@@ -247,6 +255,7 @@ def _inventory_host_vars(
     web_enabled: bool,
     web_bind_address: str,
     web_secret: str,
+    known_hosts_path: Path | None = None,
 ) -> dict[str, Any]:
     use_managed_python = _should_bootstrap_python(is_local=is_local, python_interpreter=python_interpreter)
     resolved_python_interpreter = _resolved_python_interpreter(
@@ -289,8 +298,21 @@ def _inventory_host_vars(
     )
     if ssh_key_path:
         host_vars["ansible_ssh_private_key_file"] = _expand(ssh_key_path)
+    # Do not reuse a multiplexed connection that may have been opened under a different trust policy.
+    host_vars["ansible_ssh_args"] = "-o ControlMaster=no -o ControlPath=none"
     if ignore_host_keys:
         host_vars["ansible_ssh_common_args"] = "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+    elif known_hosts_path is not None:
+        # Quote for OpenSSH's config parser as well as Ansible's argv parser.
+        path = str(known_hosts_path).replace("%", "%%")
+        path_option = shlex.quote(f"UserKnownHostsFile={json.dumps(path, ensure_ascii=False)}")
+        host_vars["ansible_ssh_common_args"] = (
+            f"-o StrictHostKeyChecking=yes -o {path_option} "
+            "-o GlobalKnownHostsFile=none -o KnownHostsCommand=none "
+            "-o UpdateHostKeys=no -o VerifyHostKeyDNS=no"
+        )
+    else:
+        host_vars["ansible_ssh_common_args"] = "-o StrictHostKeyChecking=yes"
 
     return host_vars
 
@@ -312,32 +334,21 @@ def _platform_config(
     web_ssl_cert: str = "",
     web_ssl_key: str = "",
 ) -> dict[str, Any]:
-    config: dict[str, Any] = {
-        "instance-name": instance_name,
-        "messagebus": "zmq",
-        "auth-enabled": True,
-        "server-messagebus-id": "vip.server",
-        "agent-monitor-frequency": 600,
-        "enable-federation": False,
-        "enable-federation-cache": True,
-        "web-enabled": web_enabled,
-    }
+    effective_bind = (
+        _with_https_scheme(web_bind_address) if (web_ssl_cert and web_ssl_key) else web_bind_address
+    )
+    sections = build_platform_config(
+        instance_name, web_enabled=web_enabled, web_bind_address=effective_bind, web_secret=web_secret,
+    )
+    config = {**sections["volttron"], "messagebus": "zmq", "web-enabled": web_enabled}
     if web_enabled:
-        # Auto-switch to https:// when cert + key are both provided.
-        effective_bind = (
-            _with_https_scheme(web_bind_address)
-            if (web_ssl_cert and web_ssl_key)
-            else web_bind_address
-        )
-        config.update(
-            {
-                "bind-web-address": effective_bind,
-                "web-secret-key": web_secret,
-                "web-admin-user": web_admin_user,
-                "web-admin-password": web_admin_password,
-                "web-admin-groups": ["admin", "vui"],
-            }
-        )
+        # The collection expects a flat mapping and places these keys in [web].
+        config.update(sections["web"])
+        config.update({
+            "web-admin-user": web_admin_user,
+            "web-admin-password": web_admin_password,
+            "web-admin-groups": ["admin", "vui"],
+        })
         if web_ssl_cert and web_ssl_key:
             config["web-ssl-cert"] = web_ssl_cert
             config["web-ssl-key"] = web_ssl_key
@@ -364,6 +375,7 @@ def prepare_ansible_files(
     python_interpreter: str = "python3",
     web_admin_user: str = "",
     web_admin_password: str = "",
+    host_key_pin: ssh_remote.SSHHostKeyPin | None = None,
 ) -> tuple[Path, Path, str, str]:
     host_alias = _safe_alias(instance_name)
     deployment_dir = ANSIBLE_ROOT / host_alias
@@ -371,6 +383,17 @@ def prepare_ansible_files(
     host_config_dir = config_root / host_alias
     inventory_path = deployment_dir / "inventory.yml"
     web_secret = secrets.token_urlsafe(32)
+    known_hosts_path = None
+    if host_key_pin is not None and not is_local and not ignore_host_keys:
+        # Each verified run gets a separate inventory and pin so a concurrent
+        # run using the same instance name cannot swap either one mid-deploy.
+        deployment_dir.mkdir(parents=True, exist_ok=True)
+        deployment_dir = Path(tempfile.mkdtemp(prefix="verified-", dir=deployment_dir))
+        config_root = deployment_dir / "config"
+        host_config_dir = config_root / host_alias
+        inventory_path = deployment_dir / "inventory.yml"
+        known_hosts_path = (deployment_dir / "known_hosts").resolve()
+        write_private_config(known_hosts_path, host_key_pin.known_hosts_line())
 
     inventory = {
         "all": {
@@ -391,6 +414,7 @@ def prepare_ansible_files(
                     web_enabled=web_enabled,
                     web_bind_address=web_bind_address,
                     web_secret=web_secret,
+                    known_hosts_path=known_hosts_path,
                 )
             },
             "vars": {
@@ -608,7 +632,7 @@ async def _run_playbook(
     env = os.environ.copy()
     # Do not let pip mistake installer dependencies for packages in the target venv.
     env.pop("PYTHONPATH", None)
-    env["ANSIBLE_HOST_KEY_CHECKING"] = "False"
+    env["ANSIBLE_HOST_KEY_CHECKING"] = "True"
     if askpass_path:
         env["SUDO_ASKPASS"] = askpass_path
     try:
@@ -643,7 +667,25 @@ async def deploy_with_ansible(
     python_interpreter: str = "python3",
     ansible_source_type: str = ANSIBLE_SOURCE_AUTOMATIC,
     ansible_source: str = "",
+    host_key_pin: ssh_remote.SSHHostKeyPin | None = None,
 ) -> AnsibleDeploymentResult:
+    identity_target = {
+        "is_local": is_local,
+        "host": host,
+        "ssh_username": username,
+        "ssh_port": ssh_port,
+        "ssh_key_path": ssh_key_path,
+        "ssh_ignore_host_keys": ignore_host_keys,
+        "volttron_home": volttron_home,
+        "venv": volttron_venv,
+    }
+    if not is_local and not ignore_host_keys:
+        if host_key_pin is None:
+            host_key_pin = await ssh_remote.verify_host_key(identity_target)
+        if host_key_pin.lookup_name != ssh_remote.host_key_lookup_name(host, int(ssh_port or 22)):
+            raise AnsibleDeployError("Verified SSH host key does not belong to this target.")
+        identity_target["ssh_host_key_pin"] = host_key_pin
+
     await ensure_ansible_ready(ansible_source_type, ansible_source)
 
     web_credentials: dict[str, str] = {}
@@ -683,6 +725,7 @@ async def deploy_with_ansible(
         python_interpreter=python_interpreter,
         web_admin_user=web_admin_user,
         web_admin_password=web_admin_password,
+        host_key_pin=host_key_pin,
     )
 
     if is_local:
@@ -742,6 +785,13 @@ async def deploy_with_ansible(
         timeout=600,
     )
 
+    expected_key = None
+    identity_warning = None
+    if not is_local and ignore_host_keys:
+        identity_warning = "SSH host verification was disabled; no VOLTTRON public key was saved."
+    else:
+        expected_key = await bus_adapter.provision_identity(identity_target)
+
     await _run_playbook(
         inventory_path,
         "volttron.deployment.run_platforms",
@@ -751,9 +801,25 @@ async def deploy_with_ansible(
         timeout=600,
     )
 
+    public_credential = None
+    if expected_key is not None:
+        try:
+            reported_key = await bus_adapter.read_public_credential(identity_target)
+            if bus_adapter.same_public_key(expected_key, reported_key):
+                public_credential = reported_key
+        except bus_adapter.PlatformIdentityError:
+            pass
+        if public_credential is None:
+            identity_warning = (
+                "Platform started, but its VOLTTRON public key could not be verified. "
+                "No public key was saved."
+            )
+
     return AnsibleDeploymentResult(
         inventory_path=inventory_path,
         config_root=config_root,
         host_alias=host_alias,
         web_credentials=web_credentials,
+        public_credential=public_credential,
+        identity_warning=identity_warning,
     )

@@ -2,6 +2,9 @@ import asyncio
 import logging
 import os
 import posixpath
+import re
+import secrets
+import socket
 import shlex
 import subprocess
 import threading
@@ -24,6 +27,77 @@ class SSHCommandError(Exception):
         self.stderr = stderr
 
 
+class SSHHostKeyError(SSHCommandError):
+    """The target host's SSH identity could not be verified."""
+
+
+@dataclass(frozen=True)
+class SSHHostKeyPin:
+    lookup_name: str
+    key: object
+
+    def known_hosts_line(self) -> str:
+        return f"{self.lookup_name} {self.key.get_name()} {self.key.get_base64()}\n"
+
+
+def host_key_lookup_name(host: str, port: int) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]+", host) or host.startswith("-"):
+        raise SSHHostKeyError("Enter a hostname or IP address for the SSH target.")
+    return host if port == 22 else f"[{host}]:{port}"
+
+
+def _verify_host_key_sync(instance: dict) -> SSHHostKeyPin:
+    import paramiko
+
+    creds = credentials_from_instance(instance)
+    lookup_name = host_key_lookup_name(creds.host, creds.port)
+    trusted = paramiko.HostKeys()
+    try:
+        trusted.load(str(Path.home() / ".ssh" / "known_hosts"))
+    except FileNotFoundError:
+        pass
+    expected_keys = trusted.lookup(lookup_name)
+    if not expected_keys:
+        raise SSHHostKeyError(
+            f"Unknown SSH host key for {lookup_name}. Verify the fingerprint with the host "
+            "administrator and add the verified key to ~/.ssh/known_hosts."
+        )
+
+    with socket.create_connection((creds.host, creds.port), timeout=10) as sock:
+        with paramiko.Transport(sock) as transport:
+            # Negotiate a host key from the trusted algorithms, before user authentication.
+            options = transport.get_security_options()
+            algorithms = tuple(
+                name for name in options.key_types
+                if name in expected_keys or (
+                    name in ("rsa-sha2-256", "rsa-sha2-512") and "ssh-rsa" in expected_keys
+                )
+            )
+            if not algorithms:
+                raise SSHHostKeyError(
+                    f"No supported trusted SSH host key for {lookup_name}; verify its fingerprint."
+                )
+            options.key_types = algorithms
+            try:
+                transport.start_client(timeout=10)
+                key = transport.get_remote_server_key()
+            except paramiko.SSHException:
+                raise SSHHostKeyError(
+                    f"Cannot verify the SSH host key for {lookup_name}; check the trusted fingerprint "
+                    "and the server's host-key configuration."
+                ) from None
+            if expected_keys.get(key.get_name()) != key:
+                raise SSHHostKeyError(
+                    f"SSH host key changed for {lookup_name}. Verify the new fingerprint with "
+                    "the host administrator before updating ~/.ssh/known_hosts."
+                )
+            return SSHHostKeyPin(lookup_name, key)
+
+
+async def verify_host_key(instance: dict) -> SSHHostKeyPin:
+    return await asyncio.to_thread(_verify_host_key_sync, instance)
+
+
 @dataclass
 class SSHCredentials:
     host: str
@@ -32,6 +106,7 @@ class SSHCredentials:
     key_path: str | None = None
     password: str | None = None
     ignore_host_keys: bool = False
+    host_key_pin: SSHHostKeyPin | None = None
 
 
 def is_remote_instance(instance: dict | None) -> bool:
@@ -51,6 +126,7 @@ def credentials_from_instance(instance: dict) -> SSHCredentials:
         key_path=instance.get("ssh_key_path") or None,
         password=instance.get("ssh_password") or None,
         ignore_host_keys=bool(instance.get("ssh_ignore_host_keys")),
+        host_key_pin=instance.get("ssh_host_key_pin"),
     )
 
 
@@ -82,8 +158,14 @@ def _connect(creds: SSHCredentials):
         raise SSHCommandError("SSH username is required.")
 
     client = paramiko.SSHClient()
-    client.load_system_host_keys()
-    if creds.ignore_host_keys:
+    if creds.host_key_pin is not None:
+        pin = creds.host_key_pin
+        if pin.lookup_name != host_key_lookup_name(creds.host, creds.port):
+            raise SSHHostKeyError("Verified SSH host key does not belong to this target.")
+        client.get_host_keys().add(pin.lookup_name, pin.key.get_name(), pin.key)
+    else:
+        client.load_system_host_keys()
+    if creds.ignore_host_keys and creds.host_key_pin is None:
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     else:
         client.set_missing_host_key_policy(paramiko.RejectPolicy())
@@ -102,7 +184,19 @@ def _connect(creds: SSHCredentials):
             auth_timeout=30,
             banner_timeout=30,
         )
+    except paramiko.BadHostKeyException:
+        client.close()
+        raise SSHHostKeyError(
+            f"SSH host key changed for {creds.host}:{creds.port}; verify the host fingerprint."
+        ) from None
     except Exception as exc:
+        client.close()
+        if creds.host_key_pin is not None and not isinstance(
+            exc, (paramiko.AuthenticationException, OSError)
+        ):
+            raise SSHHostKeyError(
+                f"Cannot verify SSH host key for {creds.host}:{creds.port}."
+            ) from None
         raise SSHCommandError(f"SSH connection failed to {creds.username}@{creds.host}:{creds.port}: {exc}") from exc
     return client
 
@@ -295,6 +389,39 @@ def _write_text_sync(instance: dict, remote_path: str, content: str, mode: int |
 
 async def write_text(instance: dict, remote_path: str, content: str, mode: int | None = None) -> None:
     await asyncio.to_thread(_write_text_sync, instance, remote_path, content, mode)
+
+
+def _write_private_text_atomic_sync(instance: dict, path: str, content: str) -> None:
+    creds = credentials_from_instance(instance)
+    with _host_lock(creds):
+        client = _connect(creds)
+        try:
+            with client.open_sftp() as sftp:
+                # Protect the contents even before SFTP can set the file mode.
+                directory = posixpath.join(posixpath.dirname(path), f".installer-{secrets.token_hex(12)}")
+                sftp.mkdir(directory, mode=0o700)
+                temporary_path = posixpath.join(directory, "config")
+                try:
+                    with sftp.file(temporary_path, "xw") as staged:
+                        sftp.chmod(temporary_path, 0o600)
+                        staged.write(content)
+                    # Standard SFTP rename cannot safely replace an existing file.
+                    sftp.posix_rename(temporary_path, path)
+                finally:
+                    try:
+                        sftp.remove(temporary_path)
+                    except FileNotFoundError:
+                        pass
+                    sftp.rmdir(directory)
+        finally:
+            client.close()
+
+
+async def write_private_text_atomic(instance: dict, path: str, content: str) -> None:
+    """Replace an absolute remote config path without an in-place write."""
+    if not posixpath.isabs(path):
+        raise ValueError("Remote config path must be absolute.")
+    await asyncio.to_thread(_write_private_text_atomic_sync, instance, path, content)
 
 
 def _read_text_sync(instance: dict, remote_path: str) -> str:
