@@ -20,7 +20,10 @@ from . import bus_adapter
 from .platform_config import build_platform_config, write_private_config
 
 
-ANSIBLE_COLLECTION_URL = "git+https://github.com/riley206-pnnl/volttron-ansible.git,develop"
+ANSIBLE_COLLECTION_URL = (
+    "git+https://github.com/riley206-pnnl/volttron-ansible.git,"
+    "be84b7b71f95cc904e0c002893913b956ec01f4d"
+)
 ANSIBLE_INSTALL_PLAYBOOK = "volttron.deployment.install_sectioned_platform"
 ANSIBLE_SOURCE_AUTOMATIC = "Automatic"
 ANSIBLE_SOURCE_PATH = "Local Path"

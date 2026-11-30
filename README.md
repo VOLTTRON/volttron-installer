@@ -31,7 +31,7 @@ pip install -e .
 The Ansible collection for platform deployments must be installed separately (it is a Galaxy collection, not a pip package):
 
 ```bash
-ansible-galaxy collection install -f git+https://github.com/riley206-pnnl/volttron-ansible.git,develop
+ansible-galaxy collection install -f git+https://github.com/riley206-pnnl/volttron-ansible.git,be84b7b71f95cc904e0c002893913b956ec01f4d
 ```
 
 ### Quick Start
@@ -92,9 +92,9 @@ When HTTPS is enabled, the interface is available at `https://localhost:8080`. B
 
 New platform deployments require a `volttron.deployment` Ansible collection that accepts
 sectioned host YAML and provides the `install_sectioned_platform` playbook. The installer
-prefers a sibling `../volttron-ansible` checkout and otherwise tries the fork's `develop`
-branch. If that branch doesn't yet include sectioned config support, select an updated
-checkout or Git ref in **Advanced Settings**.
+prefers a sibling `../volttron-ansible` checkout for local development and otherwise uses
+the pinned collection commit shown above, not the moving `develop` branch. To override
+either source, select a compatible checkout or Git ref in **Advanced Settings**.
 
 Fresh standalone installs write neither a `[federation]` section nor legacy federation
 flags. The Ansible role writes individual INI options; it does not migrate an existing
