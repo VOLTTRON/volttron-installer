@@ -2,25 +2,11 @@ import httpx
 import logging
 import os
 import shlex
-import socket
-from urllib.parse import urlparse
 
 from volttron_installer import ssh_remote
 
 for logger_name in ("httpcore", "httpx"):
     logging.getLogger(logger_name).setLevel(logging.WARNING)
-
-def is_port_bound(host: str, port: int) -> bool:
-    """
-    Checks if a TCP port is bound and listening.
-    Useful for checking VOLTTRON VIP connections when the web server isn't enabled.
-    """
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.settimeout(1.0)
-        # connect_ex returns 0 if the connection is successful (port bound/open)
-        result = s.connect_ex((host, port))
-    return result == 0
-
 
 def is_local_volttron_process_running(volttron_home: str | None) -> bool:
     """
@@ -103,22 +89,23 @@ async def check_platform_web_status(web_address: str) -> dict:
 
 async def check_volttron_rest_status(instance: dict) -> dict:
     """
-    Checks whether VOLTTRON is running through the web API control plane.
+    Check the platform via the web API, or use the process check without web.
 
     A successful response from /vui/platforms/{instance}/status means the web
     service is alive and can RPC into the platform control service. This is the
     preferred status signal for local and future remote deployments.
     """
-    if instance.get("is_local") and not is_local_volttron_process_running(instance.get("volttron_home")):
+    is_remote = ssh_remote.is_remote_instance(instance)
+    if not is_remote and not is_local_volttron_process_running(instance.get("volttron_home")):
         return {"status": "stopped", "message": "No local VOLTTRON process found for this instance"}
 
     web_address = instance.get("web_bind_address", "")
     if not web_address:
-        if ssh_remote.is_remote_instance(instance):
+        if is_remote:
             if await is_remote_volttron_process_running(instance):
-                return {"status": "degraded", "message": "Remote process found over SSH, but no web API address is configured"}
+                return {"status": "running", "message": "Remote VOLTTRON process found over SSH; no web address configured"}
             return {"status": "unknown", "message": "No web address configured; SSH process check did not find VOLTTRON"}
-        return {"status": "unknown", "message": "No web address configured"}
+        return {"status": "running", "message": "Local VOLTTRON process found; no web address configured"}
 
     username = instance.get("web_admin_user", "")
     password = instance.get("web_admin_pass", "")
@@ -138,7 +125,7 @@ async def check_volttron_rest_status(instance: dict) -> dict:
             if auth_response.status_code == 401:
                 return {"status": "running", "message": "Web API is up, but credentials were rejected"}
             if auth_response.status_code >= 500:
-                if instance.get("is_local"):
+                if not is_remote:
                     return {"status": "running", "message": f"Local VOLTTRON process is running; web authentication returned HTTP {auth_response.status_code}"}
                 return {"status": "unknown", "message": f"Authentication HTTP {auth_response.status_code}"}
             if auth_response.status_code >= 400:
@@ -164,7 +151,7 @@ async def check_volttron_rest_status(instance: dict) -> dict:
                 return {"status": "unknown", "message": f"Platform status HTTP {status_response.status_code}"}
             return {"status": "stopped", "message": f"Platform status HTTP {status_response.status_code}"}
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout):
-            if ssh_remote.is_remote_instance(instance) and await is_remote_volttron_process_running(instance):
+            if is_remote and await is_remote_volttron_process_running(instance):
                 return {"status": "degraded", "message": "SSH found the remote process, but the web API is not reachable"}
             return {"status": "stopped", "message": "Web API is not reachable"}
         except Exception as e:

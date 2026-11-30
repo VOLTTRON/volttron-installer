@@ -5,6 +5,7 @@ from nicegui import ui
 from volttron_installer import db, ssh_remote
 from volttron_installer.dark import dark_mode_control
 from volttron_installer.manage_instances import adopt_platform
+from volttron_installer.manage_instances.instance_display import tcp_vip_label
 from volttron_installer.theme import bento_card
 
 
@@ -54,6 +55,7 @@ def render_details(instance: dict):
             ui.label("Imported platform · read-only")
             ui.label(f"Host: {instance['host']}")
             ui.label(f"VOLTTRON_HOME: {instance['volttron_home']}")
+            ui.label(tcp_vip_label(instance))
             config_status = ui.label("Config: not checked since import")
             key_status = ui.label("Public key: not checked since import")
 

@@ -4,6 +4,7 @@ from nicegui import ui, app
 from volttron_installer.dark import dark_mode_control
 import volttron_installer.db as db
 from volttron_installer.manage_instances import adopt_platform, agent_management
+from volttron_installer.manage_instances.instance_display import tcp_vip_label
 from volttron_installer.manage_instances.status_check import check_volttron_rest_status
 from volttron_installer.manage_instances.start_platform import start_platform_command
 
@@ -189,7 +190,7 @@ def render():
                     ui.label(instance.get('host', 'localhost') if not instance.get('is_local') else 'localhost')
                 with ui.row().classes('items-center gap-2'):
                     ui.icon('link', size='sm', color='gray')
-                    ui.label(instance.get('vip') or instance.get('external_address') or 'VIP address not recorded').classes('text-grey-6 text-sm')
+                    ui.label(tcp_vip_label(instance)).classes('text-grey-6 text-sm')
                 with ui.row().classes('items-center gap-2'):
                     ui.icon('language', size='sm', color='gray')
                     ui.label(instance.get('web_bind_address') or 'Web interface disabled').classes('text-grey-6 text-sm')
@@ -212,7 +213,7 @@ def render():
                 ui.item_label(instance_name).classes('font-semibold')
                 ui.item_label(f'{host_type} · {host}').props('caption')
             with ui.item_section():
-                ui.item_label(instance.get('vip') or '—').classes('font-mono text-sm')
+                ui.item_label(tcp_vip_label(instance)).classes('font-mono text-sm')
                 ui.item_label(instance.get('web_bind_address') or '—').props('caption').classes('font-mono')
             with ui.item_section().props('side'):
                 render_status(instance)

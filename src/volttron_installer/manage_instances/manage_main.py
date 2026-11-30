@@ -8,6 +8,8 @@ import volttron_installer.db as db
 from volttron_installer import ssh_remote
 from volttron_installer.manage_instances import agent_management
 from volttron_installer.manage_instances import adopt_page, adopt_platform
+from volttron_installer.manage_instances.instance_display import tcp_vip_label
+from volttron_installer.manage_instances.status_check import check_volttron_rest_status
 
 DEFAULT_LIBRARY_NAMES = {
     'volttron-lib-auth',
@@ -538,9 +540,6 @@ def render(instance_name: str):
                     theme_btn.bind_icon_from(dark, 'value', backward=lambda v: 'light_mode' if v else 'dark_mode')
 
             async def check_status():
-                from volttron_installer.manage_instances.status_check import check_volttron_rest_status, is_port_bound
-                import re
-
                 rest_result = await check_volttron_rest_status(instance)
                 if rest_result['status'] == 'running':
                     set_platform_status('VOLTTRON Running', 'positive', 'running')
@@ -552,22 +551,7 @@ def render(instance_name: str):
                     set_platform_status('VOLTTRON Web Offline', 'warning', 'unknown')
                     return
 
-                # Fallback for instances that do not have the web API configured yet.
-                vip_address = instance.get('vip', '')
-                is_running = False
-
-                if vip_address:
-                    match = re.match(r"^tcp://([^:]+):(\d+)$", vip_address)
-                    if match:
-                        host = match.group(1)
-                        if host in ['*', '0.0.0.0']: host = '127.0.0.1'
-                        port = int(match.group(2))
-                        is_running = is_port_bound(host, port)
-
-                if is_running:
-                    set_platform_status('VOLTTRON Running (VIP Only)', 'warning', 'running')
-                else:
-                    set_platform_status('VOLTTRON Status Unknown', 'gray', 'unknown')
+                set_platform_status('VOLTTRON Status Unknown', 'gray', 'unknown')
 
             # Check immediately and then every 5 seconds
             ui.timer(0.1, check_status, once=True)
@@ -696,7 +680,7 @@ def render(instance_name: str):
                     row_label('Type', instance.get('type', 'Modular'))
                     row_label('Host', instance.get('host', 'localhost'))
                     row_label('Local Install', 'Yes' if instance.get('is_local') else 'No')
-                    row_label('VIP Address', instance.get('vip') or 'N/A')
+                    row_label('TCP VIP', tcp_vip_label(instance))
                     volttron_home = instance.get('volttron_home', 'N/A')
                     venv_path = instance.get('venv', 'N/A')
                     row_label(

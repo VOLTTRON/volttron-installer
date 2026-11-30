@@ -12,22 +12,6 @@ from volttron_installer.deploy_platforms import preflight
 def generate_instance_name():
     return 'volttron-' + ''.join(random.choices(string.ascii_lowercase + string.digits, k=6))
 
-def _next_vip_address(source_address: str) -> str:
-    used_ports = set()
-    for instance in db.get_instances():
-        parsed = urlparse(instance.get('vip') or '')
-        if parsed.port:
-            used_ports.add(parsed.port)
-        elif instance.get('is_local', True):
-            used_ports.add(22916)
-
-    parsed = urlparse(source_address or 'tcp://127.0.0.1:22916')
-    port = parsed.port or 22916
-    while port in used_ports:
-        port += 1
-    return urlunparse((parsed.scheme or 'tcp', f'{parsed.hostname or "127.0.0.1"}:{port}', '', '', '', ''))
-
-
 def _remote_listen_address(address: str) -> str:
     parsed = urlparse(address)
     if parsed.hostname not in {'127.0.0.1', 'localhost', '::1'}:
@@ -51,7 +35,6 @@ def _copy_defaults(copy_from: str | None) -> tuple[dict, dict | None]:
         'ssh_port': '22',
         'ssh_key_path': '~/.ssh/volttron_installer',
         'ssh_ignore_host_keys': False,
-        'vip': _next_vip_address(''),
         'volttron_home': f'~/.{default_name}',
         'venv': f'~/.{default_name}.venv',
         'web_enabled': True,
@@ -79,7 +62,6 @@ def _copy_defaults(copy_from: str | None) -> tuple[dict, dict | None]:
         'ssh_port': str(source.get('ssh_port') or '22'),
         'ssh_key_path': source.get('ssh_key_path') or '~/.ssh/volttron_installer',
         'ssh_ignore_host_keys': bool(source.get('ssh_ignore_host_keys')),
-        'vip': _next_vip_address(source.get('vip', '')),
         'web_enabled': source.get('web_enabled', bool(source.get('web_bind_address'))),
         'web_bind_address': source.get('web_listen_address') or source.get('web_bind_address') or defaults['web_bind_address'],
         'web_ssl_cert': source.get('web_ssl_cert', ''),
@@ -271,7 +253,6 @@ def render(copy_from: str | None = None):
                 'type': 'Modular',
                 'host': host,
                 'is_local': is_local_install,
-                'vip': vip_input.value,
                 'venv': venv_path,
                 'volttron_home': volttron_home,
                 'deployment_method': 'ansible',
@@ -429,8 +410,6 @@ def render(copy_from: str | None = None):
                             zmq_pkg_input = ui.input('ZMQ Package', value=defaults['manual_zmq_package'], placeholder='eclipse-volttron/volttron-lib-zmq@main').props('outlined dense color="primary"').classes('w-full')
                             tree_pkg_input = ui.input('Tree Package', value=defaults['manual_tree_package'], placeholder='eclipse-volttron/volttron-lib-tree@main').props('outlined dense color="primary"').classes('w-full')
                             web_pkg_input = ui.input('Web Package', value=defaults['manual_web_package'], placeholder='eclipse-volttron/volttron-lib-web@main').props('outlined dense color="primary"').classes('w-full')
-
-                    vip_input = ui.input('VIP Address', value=defaults['vip']).props('outlined rounded color="primary"').classes('w-full')
 
                     with ui.row().classes('w-full justify-between items-center p-4 rounded-xl border'):
                         with ui.column().classes('gap-1'):
