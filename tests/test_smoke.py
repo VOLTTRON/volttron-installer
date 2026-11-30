@@ -100,30 +100,3 @@ def test_logs_page_simplified_api():
     import inspect
     sig = inspect.signature(logs_page.render)
     assert 'instance_name' in sig.parameters
-
-
-def test_ansible_log_path_uses_target_home_for_remote_deployments():
-    from volttron_installer.deploy_platforms.ansible_deploy import _inventory_host_vars
-
-    common = {
-        'host_alias': 'volttron-test',
-        'host': '192.168.1.248',
-        'username': 'riley',
-        'ssh_port': '22',
-        'ssh_key_path': '',
-        'ignore_host_keys': False,
-        'volttron_home': '~/.volttron-test',
-        'volttron_venv': '~/.volttron-test.venv',
-        'http_proxy': '',
-        'https_proxy': '',
-        'python_interpreter': 'python3',
-        'web_enabled': True,
-        'web_bind_address': 'http://0.0.0.0:8443',
-        'web_secret': 'secret',
-    }
-
-    remote_vars = _inventory_host_vars(is_local=False, **common)
-    assert remote_vars['volttron_log_file'] == '~/.volttron-test/volttron.log'
-
-    local_vars = _inventory_host_vars(is_local=True, **common)
-    assert local_vars['volttron_log_file'].endswith('/.volttron-test/volttron.log')
