@@ -1,7 +1,13 @@
+import asyncio
 import json
 from urllib.parse import quote
+from weakref import WeakValueDictionary
 
 import httpx
+
+_CONFIG_TYPES = {"application/json": "json", "text/csv": "csv", "text/plain": "raw"}
+_CONFIG_MIME = {kind: mime for mime, kind in _CONFIG_TYPES.items()}
+_write_locks = WeakValueDictionary()
 
 
 class ConfigStoreError(Exception):
@@ -34,15 +40,6 @@ async def _access_token(instance: dict, client: httpx.AsyncClient) -> str:
     return token
 
 
-def _agent_configs_url(instance: dict, agent_identity: str, config_name: str | None = None) -> str:
-    platform = quote(instance.get("name", ""), safe="")
-    agent = quote(agent_identity, safe="")
-    url = f"{_base_url(instance)}/vui/platforms/{platform}/agents/{agent}/configs"
-    if config_name:
-        url += f"/{quote(config_name, safe='')}"
-    return url
-
-
 def _config_store_rpc_url(instance: dict, method_name: str) -> str:
     platform = quote(instance.get("name", ""), safe="")
     return f"{_base_url(instance)}/vui/platforms/{platform}/agents/platform.config_store/rpc/{quote(method_name, safe='')}"
@@ -64,22 +61,31 @@ def _raise_for_api_error(response: httpx.Response, action: str) -> None:
     raise ConfigStoreError(f"{action} failed: HTTP {response.status_code} {detail}")
 
 
+async def _list_configs(client: httpx.AsyncClient, instance: dict, agent_identity: str, token: str) -> list[str]:
+    response = await client.post(
+        _config_store_rpc_url(instance, "list_configs"),
+        headers={"Authorization": f"BEARER {token}"},
+        json={"args": [agent_identity]},
+    )
+    _raise_for_api_error(response, "List configs")
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise ConfigStoreError("Config store returned an invalid config list.") from exc
+    if isinstance(payload, list) and all(isinstance(name, str) for name in payload):
+        return sorted(payload)
+    if isinstance(payload, dict):
+        for field in ("links", "route_options"):
+            links = payload.get(field)
+            if isinstance(links, dict):
+                return sorted(links)
+    raise ConfigStoreError("Config store returned an invalid config list.")
+
+
 async def list_configs(instance: dict, agent_identity: str) -> list[str]:
     async with httpx.AsyncClient(verify=False, timeout=5.0) as client:
         token = await _access_token(instance, client)
-        response = await client.post(
-            _config_store_rpc_url(instance, "list_configs"),
-            headers={"Authorization": f"BEARER {token}"},
-            json={"args": [agent_identity]},
-        )
-        _raise_for_api_error(response, "List configs")
-        payload = response.json()
-        if isinstance(payload, list):
-            return sorted(str(item) for item in payload)
-        links = payload.get("links") or payload.get("route_options") or {}
-        if isinstance(links, dict):
-            return sorted(links.keys())
-        return []
+        return await _list_configs(client, instance, agent_identity, token)
 
 
 async def list_packaged_configs(instance: dict) -> dict:
@@ -114,11 +120,7 @@ async def get_config(instance: dict, agent_identity: str, config_name: str) -> t
         if metadata_response.status_code < 400:
             metadata = metadata_response.json()
             config_type = metadata.get("type") if isinstance(metadata, dict) else None
-            content_type = {
-                "json": "application/json",
-                "csv": "text/csv",
-                "raw": "text/plain",
-            }.get(config_type, "application/json")
+            content_type = _CONFIG_MIME.get(config_type, content_type)
         if isinstance(raw_content, (dict, list)):
             return json.dumps(raw_content, indent=2), content_type
         return str(raw_content), content_type
@@ -132,35 +134,36 @@ async def save_config(
     content_type: str,
     overwrite: bool,
 ) -> None:
-    if not config_name.strip():
+    # Match VOLTTRON's stripping and case-insensitive config-name comparison.
+    config_name = config_name.strip(" \t\n\r\v\f/\\")
+    if not config_name:
         raise ConfigStoreError("Config name is required.")
-    if content_type not in {"application/json", "text/csv", "text/plain"}:
+    config_type = _CONFIG_TYPES.get(content_type)
+    if not config_type:
         raise ConfigStoreError("Config type must be JSON, CSV, or raw text.")
 
-    method = "PUT" if overwrite else "POST"
-    url = _agent_configs_url(instance, agent_identity, config_name if overwrite else None)
-    params = None if overwrite else {"config-name": config_name}
-
-    kwargs = {"content": content}
-    if content_type == "application/json":
+    if config_type == "json":
         try:
-            kwargs = {"json": json.loads(content or "{}")}
+            json.loads(content)
         except json.JSONDecodeError as exc:
             raise ConfigStoreError(f"Invalid JSON: {exc}") from exc
 
-    async with httpx.AsyncClient(verify=False, timeout=10.0) as client:
+    key = (_base_url(instance), instance.get("name"), agent_identity)
+    lock = _write_locks.get(key)
+    if lock is None:
+        _write_locks[key] = lock = asyncio.Lock()
+    # set_config is an upsert; the API has no atomic create-if-absent operation.
+    # Serialize the check and write across saves in this installer process.
+    async with lock, httpx.AsyncClient(verify=False, timeout=10.0) as client:
         token = await _access_token(instance, client)
+        if not overwrite:
+            names = await _list_configs(client, instance, agent_identity, token)
+            if any(name.lower() == config_name.lower() for name in names):
+                raise ConfigStoreError(f"Config {config_name!r} already exists. Select it to make changes.")
         response = await client.post(
             _config_store_rpc_url(instance, "set_config"),
             headers={"Authorization": f"BEARER {token}"},
-            json={
-                "args": [
-                    agent_identity,
-                    config_name,
-                    content,
-                    {"application/json": "json", "text/csv": "csv", "text/plain": "raw"}[content_type],
-                ]
-            },
+            json={"args": [agent_identity, config_name, content, config_type]},
         )
         _raise_for_api_error(response, "Save config")
 
