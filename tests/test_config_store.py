@@ -1,5 +1,7 @@
 import asyncio
+import io
 import json
+import zipfile
 
 import httpx
 import pytest
@@ -61,3 +63,16 @@ def test_new_config_fails_closed_on_unexpected_list_response(monkeypatch):
         asyncio.run(config_store.save_config(INSTANCE, "platform.driver", "config", "{}", "application/json", False))
 
     assert [method for method, _ in calls] == ["authenticate", "list_configs"]
+
+
+def test_import_loads_registry_before_device_even_from_old_bundle():
+    from volttron_installer.manage_instances.config_store_page import _uploaded_config_entries
+
+    bundle = io.BytesIO()
+    with zipfile.ZipFile(bundle, "w") as archive:
+        archive.writestr("unit.config", '{"registry_config": "config://points.csv"}')
+        archive.writestr("points.csv", "Volttron Point Name\nExample\n")
+        archive.writestr("unit_README.txt", "Example bundle")
+
+    entries = _uploaded_config_entries("legacy.zip", bundle.getvalue(), "platform.driver")
+    assert [name for name, _, _ in entries] == ["points.csv", "devices/unit"]

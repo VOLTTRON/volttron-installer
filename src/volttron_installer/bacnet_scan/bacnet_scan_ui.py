@@ -434,8 +434,8 @@ def build_config_bundle(device, objects):
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as zip_file:
-        zip_file.writestr(config_filename, config_content)
         zip_file.writestr(registry_filename, csv_content)
+        zip_file.writestr(config_filename, config_content)
         zip_file.writestr(readme_filename, readme_content)
 
     return f"{base_name}_bacnet_driver_config.zip", buffer.getvalue()

@@ -20,7 +20,7 @@ def _uploaded_config_type(filename: str) -> str:
 def _uploaded_config_name(filename: str, agent_identity: str) -> str:
     clean_name = filename.replace('\\', '/').split('/')[-1]
     lower_name = clean_name.lower()
-    if agent_identity == 'platform.driver' and lower_name.endswith('.config'):
+    if agent_identity in {'platform.driver', 'platform-driver'} and lower_name.endswith('.config'):
         return f"devices/{clean_name.rsplit('.', 1)[0]}"
     return clean_name
 
@@ -40,7 +40,9 @@ def _uploaded_config_entries(filename: str, content: bytes, agent_identity: str)
                     continue
                 text = archive.read(member).decode('utf-8-sig')
                 entries.append((_uploaded_config_name(member_name, agent_identity), text, content_type))
-        return entries
+        # Device configs immediately resolve their registry link on a running
+        # driver. Import dependencies before devices even from older bundles.
+        return sorted(entries, key=lambda entry: entry[0].lower().startswith('devices/'))
 
     return [(
         _uploaded_config_name(filename, agent_identity),
