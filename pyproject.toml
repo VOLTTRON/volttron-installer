@@ -22,10 +22,10 @@ paramiko = ">=3.4.0"
 ansible = ">=9.0.0"
 PyYAML = ">=6.0.0"
 psycopg2-binary = ">=2.9.0"
-# BACnet stack — installed from personal forks until published to PyPI
-bacnet-scan-api = { git = "https://github.com/riley206-pnnl/eclipse-bacnet-scan-tool.git", branch = "develop" }
-protocol-proxy-bacnet = { git = "https://github.com/riley206-pnnl/lib-protocol-proxy-bacnet-fixed.git", branch = "new_merge_of_rileys_discovery_work" }
-protocol-proxy = { git = "https://github.com/riley206-pnnl/lib-protocol-proxy.git", branch = "develop" }
+# BACnet stack — pin the tested Eclipse VOLTTRON revisions.
+bacnet-scan-api = { git = "https://github.com/eclipse-volttron/bacnet-scan-tool.git", rev = "18f2a000fa06b627d28294e77d0337e90962583a" }
+protocol-proxy-bacnet = { git = "https://github.com/eclipse-volttron/lib-protocol-proxy-bacnet.git", rev = "2b91454cad6af7fe754fd1d16acc61f3e698df8c" }
+protocol-proxy = { git = "https://github.com/eclipse-volttron/lib-protocol-proxy.git", rev = "bbba8684f085f1ab6e984839248ad637953392a6" }
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"

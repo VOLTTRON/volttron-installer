@@ -22,8 +22,9 @@ python -m venv env
 source env/bin/activate
 ```
 
-From a checkout of the NiceGUI installer, install the package and its dependencies
-(the BACnet stack is pulled from GitHub forks until published to PyPI):
+From a checkout of the NiceGUI installer, install the package and its dependencies.
+The BACnet stack is pinned to tested commits in the official Eclipse VOLTTRON
+repositories:
 
 ```bash
 pip install .
