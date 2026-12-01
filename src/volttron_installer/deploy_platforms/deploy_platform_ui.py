@@ -165,7 +165,8 @@ def render(copy_from: str | None = None):
             port_messages = []
             if web_interface_toggle.value:
                 if is_local_install:
-                    web_bind_address, port_messages = allocate_web_bind_address(
+                    web_bind_address, port_messages = await asyncio.to_thread(
+                        allocate_web_bind_address,
                         web_bind_address,
                         host,
                         can_probe_socket=True,

@@ -1,69 +1,89 @@
 import socket
-from collections.abc import Awaitable, Callable
-from urllib.parse import urlparse, urlunparse
+from collections.abc import Awaitable, Callable, Iterator
+from urllib.parse import ParseResult, urlparse
 
-import volttron_installer.db as db
+from volttron_installer import db
+
+MAX_CANDIDATES = 32
 
 
 def _normalize_host(host: str) -> str:
     host = (host or "localhost").strip().lower()
-    if host in {"127.0.0.1", "::1", "0.0.0.0", "*"}:
+    if host in {"127.0.0.1", "::1", "0.0.0.0", "::", "*"}:
         return "localhost"
     return host
 
 
 def _is_port_bound(host: str, port: int) -> bool:
-    connect_host = "127.0.0.1" if _normalize_host(host) == "localhost" else host
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.5)
-        return sock.connect_ex((connect_host, port)) == 0
+    connect_host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+    try:
+        with socket.create_connection((connect_host, port), timeout=0.5):
+            return True
+    except ConnectionRefusedError:
+        return False
+
+
+def _bind_address(address: str) -> ParseResult:
+    parsed = urlparse(address.strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None:
+        raise ValueError("Enter an HTTP or HTTPS bind URL, for example http://127.0.0.1:8443.")
+    if parsed.port == 0:
+        raise ValueError("The web bind port must be between 1 and 65535.")
+    return parsed
+
+
+def _port(parsed: ParseResult) -> int:
+    return parsed.port or (443 if parsed.scheme == "https" else 80)
 
 
 def _ports_recorded_for_host(host: str) -> set[int]:
     normalized_host = _normalize_host(host)
     ports: set[int] = set()
     for instance in db.get_instances():
-        instance_host = _normalize_host(instance.get("host", "localhost"))
-        if instance_host != normalized_host:
+        if _normalize_host(instance.get("host", "localhost")) != normalized_host:
             continue
-        bind_address = instance.get("web_bind_address", "")
-        if not bind_address:
-            continue
-        parsed = urlparse(bind_address)
-        if parsed.port:
-            ports.add(parsed.port)
+        # Prefer the listen address; the management address may use a different port.
+        address = instance.get("web_listen_address") or instance.get("web_bind_address")
+        if address:
+            try:
+                ports.add(_port(_bind_address(address)))
+            except ValueError:
+                # A stale malformed record shouldn't prevent another deployment.
+                continue
     return ports
 
 
+def _candidates(start: int, recorded: set[int], messages: list[str]) -> Iterator[int]:
+    end = min(start + MAX_CANDIDATES - 1, 65535)
+    for port in range(start, end + 1):
+        if port in recorded:
+            messages.append(f"Web port {port} is already recorded for this host.")
+        else:
+            yield port
+
+
+def _ports_unavailable(parsed: ParseResult) -> ValueError:
+    return ValueError(f"No available web port starting at {_port(parsed)}. Choose a different port.")
+
+
+def _allocated(parsed: ParseResult, port: int, messages: list[str]) -> tuple[str, list[str]]:
+    hostname = parsed.hostname
+    netloc = f"[{hostname}]:{port}" if ":" in hostname else f"{hostname}:{port}"
+    address = parsed._replace(netloc=netloc, params="", query="", fragment="").geturl()
+    if port != _port(parsed):
+        messages.append(f"Using web bind address {address}.")
+    return address, messages
+
+
 def allocate_web_bind_address(requested_address: str, host: str, can_probe_socket: bool) -> tuple[str, list[str]]:
-    """
-    Return a web bind address whose port is not already recorded for this host.
-
-    For local deployments we also probe the OS socket table, catching stale
-    running platforms that no longer have an instances_data record.
-    """
-    parsed = urlparse(requested_address)
-    scheme = parsed.scheme or "http"
-    hostname = parsed.hostname or "127.0.0.1"
-    port = parsed.port or (443 if scheme == "https" else 80)
-    recorded_ports = _ports_recorded_for_host(host)
+    """Find a local web port not recorded or already listening."""
+    parsed = _bind_address(requested_address)
     messages: list[str] = []
-    original_port = port
-
-    while port in recorded_ports or (can_probe_socket and _is_port_bound(hostname, port)):
-        reasons = []
-        if port in recorded_ports:
-            reasons.append("already recorded for this host")
-        if can_probe_socket and _is_port_bound(hostname, port):
-            reasons.append("currently bound")
-        messages.append(f"Web port {port} is unavailable ({', '.join(reasons)}); trying {port + 1}.")
-        port += 1
-
-    netloc = f"{hostname}:{port}"
-    allocated = urlunparse((scheme, netloc, parsed.path or "", "", "", ""))
-    if port != original_port:
-        messages.append(f"Using web bind address {allocated}.")
-    return allocated, messages
+    for port in _candidates(_port(parsed), _ports_recorded_for_host(host), messages):
+        if not can_probe_socket or not _is_port_bound(parsed.hostname, port):
+            return _allocated(parsed, port, messages)
+        messages.append(f"Web port {port} is already listening on the local host.")
+    raise _ports_unavailable(parsed)
 
 
 async def allocate_remote_web_bind_address(
@@ -71,32 +91,11 @@ async def allocate_remote_web_bind_address(
     host: str,
     is_remote_port_bound: Callable[[str, int], Awaitable[bool]],
 ) -> tuple[str, list[str]]:
-    """
-    Return a remote web bind address whose port is not recorded or already
-    listening on the target host.
-    """
-    parsed = urlparse(requested_address)
-    scheme = parsed.scheme or "http"
-    hostname = parsed.hostname or "0.0.0.0"
-    port = parsed.port or (443 if scheme == "https" else 80)
-    recorded_ports = _ports_recorded_for_host(host)
+    """Find a remote web port without treating SSH failures as available ports."""
+    parsed = _bind_address(requested_address)
     messages: list[str] = []
-    original_port = port
-
-    while True:
-        remote_bound = await is_remote_port_bound(hostname, port)
-        reasons = []
-        if port in recorded_ports:
-            reasons.append("already recorded for this host")
-        if remote_bound:
-            reasons.append("currently bound on the remote host")
-        if not reasons:
-            break
-        messages.append(f"Web port {port} is unavailable ({', '.join(reasons)}); trying {port + 1}.")
-        port += 1
-
-    netloc = f"{hostname}:{port}"
-    allocated = urlunparse((scheme, netloc, parsed.path or "", "", "", ""))
-    if port != original_port:
-        messages.append(f"Using web bind address {allocated}.")
-    return allocated, messages
+    for port in _candidates(_port(parsed), _ports_recorded_for_host(host), messages):
+        if not await is_remote_port_bound(parsed.hostname, port):
+            return _allocated(parsed, port, messages)
+        messages.append(f"Web port {port} is already listening on the remote host.")
+    raise _ports_unavailable(parsed)

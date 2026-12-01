@@ -152,12 +152,10 @@ def _write_sudo_askpass_helper(become_password: str) -> str:
 
 
 def _normalize_web_address(address: str, host: str, is_local: bool) -> str:
-    if is_local:
-        return address
-
     parsed = urlparse(address)
-    if not parsed.hostname or parsed.hostname == "0.0.0.0":
-        netloc = f"[{host}]" if ":" in host else host
+    if not parsed.hostname or parsed.hostname in {"0.0.0.0", "::"}:
+        connect_host = ("::1" if parsed.hostname == "::" else "127.0.0.1") if is_local else host
+        netloc = f"[{connect_host}]" if ":" in connect_host else connect_host
         if parsed.port:
             netloc = f"{netloc}:{parsed.port}"
         return urlunparse(parsed._replace(netloc=netloc))
